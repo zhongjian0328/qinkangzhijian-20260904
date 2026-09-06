@@ -82,6 +82,15 @@ export class KnowledgeService {
     return response.json();
   }
 
+  async diseaseIndex() {
+    const url = `${this.aiUrl()}/knowledge/disease/index`;
+    const response = await fetch(url);
+    if (!response.ok) {
+      throw new BadRequestException(`知识服务返回 ${response.status}: ${await response.text()}`);
+    }
+    return response.json();
+  }
+
   async atlas() {
     const url = `${this.aiUrl()}/knowledge/atlas`;
     const response = await fetch(url);

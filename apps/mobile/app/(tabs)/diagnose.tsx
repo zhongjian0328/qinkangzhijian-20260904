@@ -28,7 +28,15 @@ import type {
 import { vetDiagnosisApi } from '../../src/api/vet-diagnosis';
 import { assetUrl } from '../../src/api/client';
 import { useAuthStore } from '../../src/store/auth';
-import { SYMPTOM_CATEGORIES, LESION_CATEGORIES } from '../../src/diagnosis/tags';
+import {
+  SYMPTOM_CATEGORIES,
+  LESION_CATEGORIES,
+  GENERAL_SYMPTOM_KEY,
+  SPECIFIC_SYMPTOM_KEYS,
+  APPEARANCE_LESION_KEY,
+  SYSTEM_LESION_KEYS,
+  findCategory,
+} from '../../src/diagnosis/tags';
 import { runDiagnosis, buildOfflineReport } from '../../src/diagnosis/rule-engine';
 
 const SPECIES = ['鸡', '鸭', '鹅', '鸽', '其他'];
@@ -68,7 +76,7 @@ const DISPOSAL_OPTIONS = ['无害化处理', '深埋', '焚烧', '随意丢弃']
 const PROGRESSION_TEMPLATE =
   '鸡群于数日前开始出现异常，初期表现轻微，随后逐渐加重并蔓延。发病以来采食量、饮水量及产蛋情况有所变化，已采取相应处理但效果有限。';
 
-const MAX_CLINICAL_PHOTOS = 9;
+const MAX_CLINICAL_PHOTOS = 15;
 const MAX_NECROPSY_PHOTOS = 20;
 
 const STEPS = [
@@ -274,60 +282,45 @@ function PhotoRow(props: { uris: string[]; onAdd: (uris: string[]) => void; onRe
   );
 }
 
-// 可折叠症状/病变分类：被勾选才展开其下供选项
-function CollapsibleTagPicker(props: {
-  categories: { key: string; label: string; tags: string[] }[];
-  selected: Record<string, string[]>;
-  checked: Record<string, boolean>;
-  onToggleChecked: (key: string) => void;
-  onToggleTag: (key: string, tag: string) => void;
-  alwaysOpenKeys?: string[];
+// 始终展开的分类（一般状态/外观检查）：标题 + 标签 chip 行
+function AlwaysOpenChips(props: {
+  label: string;
+  tags: string[];
+  selected: string[];
+  onToggle: (tag: string) => void;
 }) {
   return (
-    <View>
-      {props.categories.map((cat) => {
-        const alwaysOpen = props.alwaysOpenKeys?.includes(cat.key);
-        const isChecked = alwaysOpen || !!props.checked[cat.key];
-        return (
-          <View key={cat.key} style={styles.tagCat}>
-            {alwaysOpen ? (
-              <Text style={styles.tagCatLabel}>{cat.label}</Text>
-            ) : (
-              <TouchableOpacity
-                style={styles.tagCatHeader}
-                onPress={() => props.onToggleChecked(cat.key)}
-              >
-                <Ionicons
-                  name={isChecked ? 'checkbox' : 'square-outline'}
-                  size={20}
-                  color={isChecked ? '#22C55E' : '#9ca3af'}
-                />
-                <Text style={styles.tagCatLabel}>{cat.label}</Text>
-                <Ionicons name={isChecked ? 'chevron-up' : 'chevron-down'} size={16} color="#9ca3af" />
-              </TouchableOpacity>
-            )}
-            {isChecked ? (
-              <View style={styles.tagRow}>
-                {cat.tags.map((tag) => {
-                  const active = (props.selected[cat.key] ?? []).includes(tag);
-                  return (
-                    <TouchableOpacity
-                      key={tag}
-                      style={[styles.tag, active && styles.tagActive]}
-                      onPress={() => props.onToggleTag(cat.key, tag)}
-                    >
-                      <Text style={[styles.tagText, active && styles.tagTextActive]}>
-                        {active ? '✓ ' : ''}{tag}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-            ) : null}
-          </View>
-        );
-      })}
+    <View style={styles.tagCat}>
+      <Text style={styles.tagCatLabel}>{props.label}</Text>
+      <View style={styles.tagRow}>
+        {props.tags.map((tag) => {
+          const active = props.selected.includes(tag);
+          return (
+            <TouchableOpacity
+              key={tag}
+              style={[styles.tag, active && styles.tagActive]}
+              onPress={() => props.onToggle(tag)}
+            >
+              <Text style={[styles.tagText, active && styles.tagTextActive]}>
+                {active ? '✓ ' : ''}{tag}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
     </View>
+  );
+}
+
+// 分类 chip（无勾选框，选中高亮）：用于「具体症状」「系统剖检区」的网格
+function CategoryChip(props: { label: string; active: boolean; onPress: () => void }) {
+  return (
+    <TouchableOpacity
+      style={[styles.catChip, props.active && styles.catChipActive]}
+      onPress={props.onPress}
+    >
+      <Text style={[styles.catChipText, props.active && styles.catChipTextActive]}>{props.label}</Text>
+    </TouchableOpacity>
   );
 }
 
@@ -776,24 +769,45 @@ export default function DiagnoseScreen() {
               placeholder="过去半年内发生过什么病" />
           </View>
         );
-      case 2:
+      case 2: {
+        const generalCat = findCategory(SYMPTOM_CATEGORIES, GENERAL_SYMPTOM_KEY);
+        const specificCats = SPECIFIC_SYMPTOM_KEYS.map((k) => findCategory(SYMPTOM_CATEGORIES, k)!);
         return (
           <View>
             <Text style={styles.stepTitle}>第 3 步 · 临床症状（可勾选）</Text>
+            {generalCat ? (
+              <AlwaysOpenChips
+                label={generalCat.label}
+                tags={generalCat.tags}
+                selected={clinicalSymptoms[GENERAL_SYMPTOM_KEY] ?? []}
+                onToggle={(tag) => toggleTag(setClinicalSymptoms, GENERAL_SYMPTOM_KEY, tag)}
+              />
+            ) : null}
+            <Text style={styles.catLabel}>具体症状</Text>
+            <View style={styles.catGrid}>
+              {specificCats.map((cat) => (
+                <CategoryChip
+                  key={cat.key}
+                  label={cat.label}
+                  active={!!clinicalChecked[cat.key]}
+                  onPress={() => toggleClinicalChecked(cat.key)}
+                />
+              ))}
+            </View>
+            {specificCats
+              .filter((c) => clinicalChecked[c.key])
+              .map((cat) => (
+                <AlwaysOpenChips
+                  key={cat.key}
+                  label={cat.label}
+                  tags={cat.tags}
+                  selected={clinicalSymptoms[cat.key] ?? []}
+                  onToggle={(tag) => toggleTag(setClinicalSymptoms, cat.key, tag)}
+                />
+              ))}
             <PhotoRow label="临床照片" uris={clinicalPhotos}
               onAdd={setClinicalPhotos} onRemove={(u) => setClinicalPhotos((p) => p.filter((x) => x !== u))}
               max={MAX_CLINICAL_PHOTOS} />
-            <CollapsibleTagPicker
-              categories={SYMPTOM_CATEGORIES}
-              selected={clinicalSymptoms}
-              checked={clinicalChecked}
-              onToggleChecked={toggleClinicalChecked}
-              onToggleTag={(key, tag) => {
-                toggleTag(setClinicalSymptoms, key, tag);
-                setClinicalChecked((prev) => ({ ...prev, [key]: true }));
-              }}
-              alwaysOpenKeys={['general']}
-            />
             <TouchableOpacity
               style={styles.noteToggle}
               onPress={() => setShowClinicalNote((v) => !v)}
@@ -810,7 +824,7 @@ export default function DiagnoseScreen() {
                 style={[styles.input, styles.inputMulti, styles.noteInput]}
                 value={clinicalNote}
                 onChangeText={setClinicalNote}
-                placeholder="其他需要说明的症状"
+                placeholder="突发死亡、咯血、鼻腔分泌物或其他需要说明的症状"
                 placeholderTextColor="#aaa"
                 multiline
                 textAlignVertical="top"
@@ -818,23 +832,43 @@ export default function DiagnoseScreen() {
             ) : null}
           </View>
         );
-      case 3:
+      }
+      case 3: {
+        const appearanceCat = findCategory(LESION_CATEGORIES, APPEARANCE_LESION_KEY);
+        const systemCats = SYSTEM_LESION_KEYS.map((k) => findCategory(LESION_CATEGORIES, k)!);
         return (
           <View>
             <Text style={styles.stepTitle}>第 4 步 · 剖检病变（可选，强烈建议）</Text>
-            <PhotoRow label="剖检照片" uris={necropsyPhotos}
-              onAdd={setNecropsyPhotos} onRemove={(u) => setNecropsyPhotos((p) => p.filter((x) => x !== u))}
-              max={MAX_NECROPSY_PHOTOS} />
-            <CollapsibleTagPicker
-              categories={LESION_CATEGORIES}
-              selected={necropsyLesions}
-              checked={necropsyChecked}
-              onToggleChecked={toggleNecropsyChecked}
-              onToggleTag={(key, tag) => {
-                toggleTag(setNecropsyLesions, key, tag);
-                setNecropsyChecked((prev) => ({ ...prev, [key]: true }));
-              }}
-            />
+            {appearanceCat ? (
+              <AlwaysOpenChips
+                label={appearanceCat.label}
+                tags={appearanceCat.tags}
+                selected={necropsyLesions[APPEARANCE_LESION_KEY] ?? []}
+                onToggle={(tag) => toggleTag(setNecropsyLesions, APPEARANCE_LESION_KEY, tag)}
+              />
+            ) : null}
+            <Text style={styles.catLabel}>系统剖检区</Text>
+            <View style={styles.catGrid}>
+              {systemCats.map((cat) => (
+                <CategoryChip
+                  key={cat.key}
+                  label={cat.label}
+                  active={!!necropsyChecked[cat.key]}
+                  onPress={() => toggleNecropsyChecked(cat.key)}
+                />
+              ))}
+            </View>
+            {systemCats
+              .filter((c) => necropsyChecked[c.key])
+              .map((cat) => (
+                <AlwaysOpenChips
+                  key={cat.key}
+                  label={cat.label}
+                  tags={cat.tags}
+                  selected={necropsyLesions[cat.key] ?? []}
+                  onToggle={(tag) => toggleTag(setNecropsyLesions, cat.key, tag)}
+                />
+              ))}
             <TouchableOpacity
               style={styles.noteToggle}
               onPress={() => setShowNecropsyNote((v) => !v)}
@@ -857,8 +891,12 @@ export default function DiagnoseScreen() {
                 textAlignVertical="top"
               />
             ) : null}
+            <PhotoRow label="剖检照片" uris={necropsyPhotos}
+              onAdd={setNecropsyPhotos} onRemove={(u) => setNecropsyPhotos((p) => p.filter((x) => x !== u))}
+              max={MAX_NECROPSY_PHOTOS} />
           </View>
         );
+      }
       case 4:
         return (
           <View>
@@ -1150,9 +1188,24 @@ const styles = StyleSheet.create({
   addTilePlus: { fontSize: 26, color: '#22C55E', lineHeight: 28 },
   addTileText: { fontSize: 12, color: '#666', marginTop: 2 },
   tagCat: { marginTop: 14 },
-  tagCatHeader: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   tagCatLabel: { fontSize: 14, fontWeight: '600', color: '#374151', flexShrink: 1 },
   tagRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 },
+  catGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', marginTop: 10 },
+  catChip: {
+    width: '31.5%',
+    paddingVertical: 10,
+    paddingHorizontal: 6,
+    borderRadius: 10,
+    backgroundColor: '#f5f5f5',
+    borderWidth: 1,
+    borderColor: '#e5e7eb',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 8,
+  },
+  catChipActive: { backgroundColor: '#dcfce7', borderColor: '#22C55E' },
+  catChipText: { fontSize: 13, color: '#555' },
+  catChipTextActive: { color: '#166534', fontWeight: '600' },
   tag: {
     paddingHorizontal: 12, paddingVertical: 7, borderRadius: 8, backgroundColor: '#f5f5f5',
     borderWidth: 1, borderColor: '#e5e7eb',

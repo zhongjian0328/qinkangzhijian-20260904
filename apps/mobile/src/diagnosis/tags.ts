@@ -83,6 +83,22 @@ export const SYMPTOM_CATEGORIES: TagCategory[] = [
 
 export const LESION_CATEGORIES: TagCategory[] = [
   {
+    key: 'appearance',
+    label: '剖检前的外观检查',
+    tags: [
+      '尸体消瘦',
+      '脱水',
+      '羽毛蓬乱',
+      '鸡冠发绀',
+      '鸡冠苍白',
+      '皮肤有出血点',
+      '泄殖腔污秽',
+      '体表寄生虫',
+      '腹围膨大',
+      '生长发育不良',
+    ],
+  },
+  {
     key: 'subcutaneousMuscle',
     label: '皮下与肌肉',
     tags: ['肌肉出血', '胸肌腿肌出血', '肌肉白色小结节', '皮下肌肉出血'],
@@ -141,4 +157,33 @@ export const LESION_CATEGORIES: TagCategory[] = [
 
 export function isEmptyTags(categories: TagCategory[], selected: Record<string, string[]>): boolean {
   return Object.values(selected).every((arr) => !arr || arr.length === 0);
+}
+
+// —— 分组常量（用于分步表单的差异化渲染）——
+
+// 临床症状：一般状态始终展开；具体症状为 6 类（其他症状并入补充描述）
+export const GENERAL_SYMPTOM_KEY = 'general';
+export const SPECIFIC_SYMPTOM_KEYS = [
+  'digestive',
+  'respiratory',
+  'reproductive',
+  'nervous',
+  'skinMucosa',
+  'motor',
+] as const;
+
+// 剖检病变：剖检前外观检查始终展开；系统剖检区为 7 类（其他病变并入补充描述）
+export const APPEARANCE_LESION_KEY = 'appearance';
+export const SYSTEM_LESION_KEYS = [
+  'subcutaneousMuscle',
+  'digestive',
+  'respiratory',
+  'circulatory',
+  'urinaryReproductive',
+  'immuneOrgans',
+  'nervous',
+] as const;
+
+export function findCategory(categories: TagCategory[], key: string): TagCategory | undefined {
+  return categories.find((c) => c.key === key);
 }

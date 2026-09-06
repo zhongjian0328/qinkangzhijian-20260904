@@ -35,6 +35,20 @@ export default function KnowledgeChapterScreen() {
     (f.images ?? []).filter((img) => img.image).map((img) => ({ ...img, figureTitle: f.title })),
   );
 
+  // 先文字后图片；若正文存在「病理变化」章节，则把图谱插图放到该章节之后（图文对应）
+  const rawText = (chapter?.text ?? '').replace(/^#\s+[^\n]*\s*\n?/, '').trim();
+  let bodyBefore = rawText;
+  let bodyAfter = '';
+  if (rawText) {
+    const m = rawText.match(/## (?:病理变化|症状与病理变化)/);
+    if (m && m.index !== undefined) {
+      const next = rawText.indexOf('\n## ', m.index + 3);
+      const end = next >= 0 ? next : rawText.length;
+      bodyBefore = rawText.slice(0, end);
+      bodyAfter = rawText.slice(end);
+    }
+  }
+
   return (
     <View style={styles.container}>
       <View style={styles.header}>
@@ -56,6 +70,8 @@ export default function KnowledgeChapterScreen() {
           <>
             <Text style={styles.title}>{chapter.title}</Text>
 
+            <Markdown>{bodyBefore}</Markdown>
+
             {images.length > 0 ? (
               <View style={styles.figuresCard}>
                 <Text style={styles.figuresLabel}>图谱诊断要点（图文）</Text>
@@ -72,7 +88,7 @@ export default function KnowledgeChapterScreen() {
               </View>
             ) : null}
 
-            <Markdown>{chapter.text.replace(/^#\s+[^\n]*\s*\n?/, '').trim()}</Markdown>
+            {bodyAfter ? <Markdown>{bodyAfter}</Markdown> : null}
           </>
         ) : null}
       </ScrollView>

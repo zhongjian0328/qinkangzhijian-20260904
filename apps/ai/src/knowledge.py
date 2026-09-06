@@ -49,6 +49,48 @@ _TOTAL_CHAPTER_STEMS = {
     "ch03-qinbing-yaowu-zhiliao",
 }
 
+# 疾病分类顺序（按章号划分），用于「疾病防治」列表的分块展示
+_DISEASE_GROUP_ORDER = [
+    "总论",
+    "病毒性传染病",
+    "细菌及真菌性疾病",
+    "寄生虫病",
+    "营养代谢与中毒",
+    "普通病与管理性疾病",
+]
+
+
+def _disease_group(stem: str) -> str:
+    """根据章号 stem 返回疾病分类名。"""
+    m = re.match(r"ch(\d+)-", stem)
+    if not m:
+        return "普通病与管理性疾病"
+    n = int(m.group(1))
+    if n <= 3:
+        return "总论"
+    if n <= 21 or n == 49:
+        return "病毒性传染病"
+    if n <= 34 or n == 43 or n == 44:
+        return "细菌及真菌性疾病"
+    if n <= 39:
+        return "寄生虫病"
+    if n in (40, 41) or 45 <= n <= 48 or 59 <= n <= 62:
+        return "营养代谢与中毒"
+    return "普通病与管理性疾病"
+
+
+def _body_excerpt(text: str, max_len: int = 120) -> str:
+    """去掉标题行与二级标题，返回正文摘要（用于列表卡片）。"""
+    parts: list[str] = []
+    for line in text.splitlines():
+        s = line.strip()
+        if not s:
+            continue
+        if s.startswith("#"):
+            continue
+        parts.append(s)
+    return " ".join(parts)[:max_len]
+
 # 《养鸡疑难300问》章节 stem -> 分类名（作为养鸡技巧的分类目录）
 _FARMING_CATEGORIES: dict[str, str] = {
     "ch01-pinzhong-fanyu": "鸡的品种与繁育",
@@ -252,6 +294,26 @@ class DiseaseKnowledge(_MarkdownKnowledge):
                 "diseases": diseases,
             })
         return {"atlases": atlases, "total": sum(len(a["diseases"]) for a in atlases)}
+
+    def disease_index(self) -> dict:
+        """疾病防治列表：按分类罗列全部章节（含总论 + 具体病种）。"""
+        groups: dict[str, list[dict]] = {}
+        for stem, ch in self.chapters.items():
+            group = _disease_group(stem)
+            groups.setdefault(group, []).append({
+                "id": ch.id,
+                "title": ch.title,
+                "excerpt": _body_excerpt(ch.text),
+            })
+        # 章节按 stem 排序（ch04 < ch05 < ...，零填充保证顺序稳定）
+        for g in groups.values():
+            g.sort(key=lambda x: x["id"])
+        categories = [
+            {"id": g, "name": g, "count": len(groups.get(g, [])), "chapters": groups.get(g, [])}
+            for g in _DISEASE_GROUP_ORDER
+            if g in groups
+        ]
+        return {"total": len(self.chapters), "categories": categories}
 
 
 class FarmingKnowledge(_MarkdownKnowledge):

@@ -214,6 +214,12 @@ async def get_farming_article(article_id: str):
     return a
 
 
+@app.get("/knowledge/disease/index")
+async def get_disease_index():
+    """疾病防治列表：按分类（总论/病毒/细菌真菌/寄生虫/营养代谢中毒/普通病）罗列全部疾病章节。"""
+    return knowledge.disease_index()
+
+
 def _build_reference(symptoms: list[str], species: str, top_k: int = 3) -> str:
     """构造注入提示词的教材知识：速查表 + 最相关章节（附图谱图注）。"""
     parts: list[str] = []
@@ -424,6 +430,7 @@ FIELD_LABELS = {
     "general": "一般状态", "digestive": "消化道", "respiratory": "呼吸道",
     "reproductive": "生殖道", "nervous": "神经", "skinMucosa": "皮肤黏膜",
     "motor": "运动", "other": "其他", "note": "补充描述",
+    "appearance": "外观检查",
     "subcutaneousMuscle": "皮下肌肉", "circulatory": "循环系统",
     "urinaryReproductive": "泌尿生殖", "immuneOrgans": "免疫器官",
     "serology": "血清学", "pathogen": "病原学", "bacteriology": "细菌学",
@@ -522,7 +529,7 @@ def _collect_vet_symptoms(req: VetDiagnoseRequest) -> list[str]:
         if isinstance(v, list):
             symptoms.extend(v)
     nl = req.necropsy_lesions or {}
-    for cat in ("subcutaneousMuscle", "digestive", "respiratory", "circulatory",
+    for cat in ("appearance", "subcutaneousMuscle", "digestive", "respiratory", "circulatory",
                 "urinaryReproductive", "immuneOrgans", "nervous", "other"):
         v = nl.get(cat)
         if isinstance(v, list):

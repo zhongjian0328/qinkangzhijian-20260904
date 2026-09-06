@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { FarmingIndex, KnowledgeStats } from '@qinkang/types';
+import { FarmingIndex, KnowledgeStats, DiseaseIndex } from '@qinkang/types';
 import { knowledgeApi, KnowledgeSearchResult } from '../../src/api/knowledge';
 
 type Tab = 'disease' | 'farming';
@@ -21,13 +21,12 @@ const TABS: { key: Tab; label: string }[] = [
   { key: 'farming', label: '养鸡技巧' },
 ];
 
-const PRESET_DISEASES = ['新城疫', '禽流感', '球虫病', '大肠杆菌病', '支原体病', '氨气中毒'];
-
 export default function KnowledgeScreen() {
   const router = useRouter();
   const [tab, setTab] = useState<Tab>('disease');
   const [stats, setStats] = useState<KnowledgeStats | null>(null);
   const [farming, setFarming] = useState<FarmingIndex | null>(null);
+  const [disease, setDisease] = useState<DiseaseIndex | null>(null);
   const [category, setCategory] = useState(ALL);
 
   const [query, setQuery] = useState('');
@@ -38,6 +37,7 @@ export default function KnowledgeScreen() {
   useEffect(() => {
     knowledgeApi.stats().then(setStats).catch(() => setStats(null));
     knowledgeApi.farmingIndex().then(setFarming).catch(() => setFarming(null));
+    knowledgeApi.diseaseIndex().then(setDisease).catch(() => setDisease(null));
   }, []);
 
   const runSearch = useCallback(async (q: string) => {
@@ -113,24 +113,37 @@ export default function KnowledgeScreen() {
             </View>
 
             {!searched ? (
-              <>
-                <Text style={styles.sectionTitle}>常见鸡病</Text>
-                <View style={styles.chipWrap}>
-                  {PRESET_DISEASES.map((p) => (
-                    <TouchableOpacity
-                      key={p}
-                      style={styles.chip}
-                      onPress={() => {
-                        setQuery(p);
-                        runSearch(p);
-                      }}
-                    >
-                      <Text style={styles.chipText}>{p}</Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
-                <Text style={styles.hint}>点击标签快速查询，或输入病名/症状搜索疾病防控知识。</Text>
-              </>
+              !disease ? (
+                <ActivityIndicator style={styles.loading} color="#22C55E" />
+              ) : disease.categories.length === 0 ? (
+                <Text style={styles.empty}>暂无内容</Text>
+              ) : (
+                disease.categories.map((c) => (
+                  <View key={c.id}>
+                    <View style={styles.sectionHeader}>
+                      <Text style={styles.sectionHeaderText}>{c.name}</Text>
+                      <Text style={styles.sectionHeaderCount}>{c.count} 种</Text>
+                    </View>
+                    {c.chapters.map((ch) => (
+                      <TouchableOpacity
+                        key={ch.id}
+                        style={styles.card}
+                        onPress={() =>
+                          router.push({
+                            pathname: '/knowledge/[id]',
+                            params: { id: ch.id, title: ch.title, tab },
+                          })
+                        }
+                      >
+                        <Text style={styles.cardTitle}>{ch.title}</Text>
+                        <Text style={styles.cardExcerpt} numberOfLines={2}>
+                          {ch.excerpt}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                ))
+              )
             ) : loading ? (
               <ActivityIndicator style={styles.loading} color="#22C55E" />
             ) : results.length === 0 ? (
@@ -265,24 +278,6 @@ const styles = StyleSheet.create({
     backgroundColor: '#22C55E',
   },
   searchBtnText: { color: '#fff', fontWeight: 'bold' },
-  sectionTitle: {
-    fontSize: 14,
-    color: '#666',
-    fontWeight: '600',
-    marginBottom: 10,
-    paddingHorizontal: 20,
-  },
-  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 16, paddingHorizontal: 20 },
-  chip: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 20,
-    backgroundColor: '#fff',
-    borderWidth: 1,
-    borderColor: '#22C55E',
-  },
-  chipText: { color: '#22C55E', fontSize: 14 },
-  hint: { color: '#999', fontSize: 13, lineHeight: 20, paddingHorizontal: 20 },
   categoryRow: { flexGrow: 0, marginBottom: 12 },
   categoryRowContent: { paddingHorizontal: 20, gap: 8 },
   categoryChip: {

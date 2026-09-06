@@ -52,6 +52,12 @@ export class KnowledgeController {
     return this.knowledgeService.farmingArticle(id);
   }
 
+  @Get('disease/index')
+  @ApiOperation({ summary: '疾病防治列表（按分类罗列全部疾病章节）' })
+  diseaseIndex() {
+    return this.knowledgeService.diseaseIndex();
+  }
+
   @Get('chapter/:id')
   @ApiOperation({ summary: '按章节 id 返回全文（附图谱图注）' })
   chapter(@Param('id') id: string) {

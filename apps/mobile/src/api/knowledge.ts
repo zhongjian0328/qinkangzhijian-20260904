@@ -1,6 +1,7 @@
 import { api } from './client';
 import {
   AtlasIndex,
+  DiseaseIndex,
   FarmingArticle,
   FarmingIndex,
   KnowledgeStats,
@@ -50,4 +51,5 @@ export const knowledgeApi = {
   stats: () => api.get<KnowledgeStats>('/knowledge/stats'),
   farmingIndex: () => api.get<FarmingIndex>('/knowledge/farming/index'),
   farmingArticle: (id: string) => api.get<FarmingArticle>(`/knowledge/farming/article/${id}`),
+  diseaseIndex: () => api.get<DiseaseIndex>('/knowledge/disease/index'),
 };

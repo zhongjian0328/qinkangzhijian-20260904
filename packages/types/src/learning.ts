@@ -103,3 +103,22 @@ export interface KnowledgeStats {
   tip_count: number;
   categories: FarmingCategory[];
 }
+
+// 疾病防治列表（按分类罗列疾病章节）
+export interface DiseaseChapter {
+  id: string;
+  title: string;
+  excerpt: string;
+}
+
+export interface DiseaseGroup {
+  id: string;
+  name: string;
+  count: number;
+  chapters: DiseaseChapter[];
+}
+
+export interface DiseaseIndex {
+  total: number;
+  categories: DiseaseGroup[];
+}

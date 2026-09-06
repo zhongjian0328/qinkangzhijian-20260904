@@ -12,6 +12,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { knowledgeApi, ChapterDetail } from '../../src/api/knowledge';
 import { assetUrl } from '../../src/api/client';
+import Markdown from '../../src/components/Markdown';
 
 export default function KnowledgeChapterScreen() {
   const router = useRouter();
@@ -71,7 +72,7 @@ export default function KnowledgeChapterScreen() {
               </View>
             ) : null}
 
-            <Text style={styles.body}>{chapter.text}</Text>
+            <Markdown>{chapter.text.replace(/^#\s+[^\n]*\s*\n?/, '').trim()}</Markdown>
           </>
         ) : null}
       </ScrollView>
@@ -116,5 +117,4 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   caption: { fontSize: 13, color: '#334155', lineHeight: 20 },
-  body: { fontSize: 14, color: '#333', lineHeight: 24 },
 });

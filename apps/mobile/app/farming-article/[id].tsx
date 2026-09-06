@@ -11,16 +11,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { FarmingArticle } from '@qinkang/types';
 import { knowledgeApi } from '../../src/api/knowledge';
-
-function cleanContent(raw: string): string {
-  return raw
-    .split('\n')
-    .map((line) => {
-      const t = line.replace(/\*\*/g, '');
-      return t.replace(/^-\s+/, '• ');
-    })
-    .join('\n');
-}
+import Markdown from '../../src/components/Markdown';
 
 export default function FarmingArticleScreen() {
   const router = useRouter();
@@ -62,7 +53,7 @@ export default function FarmingArticleScreen() {
             <View style={styles.categoryTag}>
               <Text style={styles.categoryTagText}>{article.category}</Text>
             </View>
-            <Text style={styles.body}>{cleanContent(article.content)}</Text>
+            <Markdown>{article.content}</Markdown>
           </>
         ) : null}
       </ScrollView>
@@ -98,5 +89,4 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   categoryTagText: { fontSize: 12, color: '#16A34A', fontWeight: '600' },
-  body: { fontSize: 15, color: '#333', lineHeight: 26 },
 });

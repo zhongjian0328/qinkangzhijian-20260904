@@ -287,7 +287,13 @@ export class VetDiagnosisService {
       if (!response.ok) {
         throw new Error(`环境分析返回 ${response.status}: ${await response.text()}`);
       }
-      return response.json();
+      const raw = await response.json();
+      // AI 服务返回 snake_case，映射为前端期望的 camelCase
+      return {
+        summary: raw.summary ?? '',
+        riskFactors: raw.risk_factors ?? [],
+        suggestions: raw.suggestions ?? [],
+      };
     } finally {
       clearTimeout(timeout);
     }

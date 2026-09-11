@@ -24,6 +24,7 @@ import type {
   CaseMedicationHistory,
   CaseEnvironment,
   CaseEpidemiology,
+  EnvironmentAnalysis,
 } from '@qinkang/types';
 import { vetDiagnosisApi } from '../../src/api/vet-diagnosis';
 import { assetUrl } from '../../src/api/client';
@@ -61,9 +62,9 @@ const ALLERGY_OPTIONS = ['无', '有（不详）', '对磺胺类过敏', '对喹
 const WITHDRAWAL_OPTIONS = ['在休药期内', '已过休药期', '未使用药物', '不清楚'];
 const VENTILATION_OPTIONS = ['良好', '一般', '不良', '无通风'];
 const LIGHT_OPTIONS = ['正常', '不足', '过长', '应激'];
-const WEATHER_OPTIONS = ['无异常', '气温骤降', '气温骤升', '连续阴雨', '大风'];
+const FEED_SENSORY_OPTIONS = ['未见异常', '霉变', '结块', '杂质', '虫蛀'];
+const STAPHYLOCOCCUS_OPTIONS = ['未检出', '检出-合格', '检出-超标', '未检测'];
 const TRAFFIC_OPTIONS = ['少', '一般', '频繁'];
-const EPIDEMIC_OPTIONS = ['无', '有同类病', '有禽流感疫情'];
 const BIOSECURITY_OPTIONS = ['严格', '一般', '较差'];
 const INTRO_OPTIONS = ['无引种', '近1月引种', '近3月引种', '近6月引种'];
 const VACCINE_SRC_OPTIONS = ['正规厂家', '非正规渠道', '自配', '不清楚'];
@@ -82,12 +83,12 @@ const MAX_NECROPSY_PHOTOS = 20;
 const STEPS = [
   '基本信息',
   '主诉与病史',
+  '环境与管理',
   '临床症状',
   '剖检病变',
   '实验室检测',
   '免疫史',
   '用药史',
-  '环境与管理',
   '流行病学',
 ];
 
@@ -487,9 +488,13 @@ export default function DiagnoseScreen() {
   });
   const [drugPhotos, setDrugPhotos] = useState<string[]>([]);
   const [environment, setEnvironment] = useState<CaseEnvironment>({
-    temperature: '', humidity: '', ventilation: '一般', density: '', feed: '', water: '', light: '正常',
-    weatherChange: '无异常', humanTraffic: '一般', surroundingEpidemic: '无', biosecurity: '一般',
+    temperature: '', humidity: '', ammonia: '', ventilation: '一般', light: '正常',
+    waterPh: '', waterHardness: '', waterChlorine: '', waterBacteria: '',
+    feedSensory: '未见异常', eColi: '', staphylococcus: '未检出',
+    density: '', humanTraffic: '一般', biosecurity: '一般',
   });
+  const [envAnalysis, setEnvAnalysis] = useState<EnvironmentAnalysis | null>(null);
+  const [envAnalyzing, setEnvAnalyzing] = useState(false);
   const [epidemiology, setEpidemiology] = useState<CaseEpidemiology>({
     introductionHistory: '无引种', vaccineSource: '正规厂家', flockSource: '自繁自养', mixedFarming: '单一种类',
     wildBirdContact: '无', similarFarms: '无', deadBirdDisposal: '无害化处理',
@@ -649,6 +654,26 @@ export default function DiagnoseScreen() {
     }
   };
 
+  const runEnvAnalysis = async () => {
+    if (!token) {
+      Alert.alert('未登录', '请先登录后再使用环境因素排查分析', [
+        { text: '取消', style: 'cancel' },
+        { text: '去登录', onPress: () => router.push('/login') },
+      ]);
+      return;
+    }
+    setEnvAnalyzing(true);
+    setEnvAnalysis(null);
+    try {
+      const result = await vetDiagnosisApi.environmentAnalysis(environment, basicInfo.species);
+      setEnvAnalysis(result);
+    } catch (e) {
+      Alert.alert('分析失败', e instanceof Error ? e.message : '请稍后重试');
+    } finally {
+      setEnvAnalyzing(false);
+    }
+  };
+
   const morbidity = basicInfo.stock > 0 ? (basicInfo.sickCount / basicInfo.stock) * 100 : null;
   const mortality = basicInfo.stock > 0 ? (basicInfo.deathCount / basicInfo.stock) * 100 : null;
 
@@ -769,12 +794,12 @@ export default function DiagnoseScreen() {
               placeholder="过去半年内发生过什么病" />
           </View>
         );
-      case 2: {
+      case 3: {
         const generalCat = findCategory(SYMPTOM_CATEGORIES, GENERAL_SYMPTOM_KEY);
         const specificCats = SPECIFIC_SYMPTOM_KEYS.map((k) => findCategory(SYMPTOM_CATEGORIES, k)!);
         return (
           <View>
-            <Text style={styles.stepTitle}>第 3 步 · 临床症状（可勾选）</Text>
+            <Text style={styles.stepTitle}>第 4 步 · 临床症状（可勾选）</Text>
             {generalCat ? (
               <AlwaysOpenChips
                 label={generalCat.label}
@@ -833,12 +858,12 @@ export default function DiagnoseScreen() {
           </View>
         );
       }
-      case 3: {
+      case 4: {
         const appearanceCat = findCategory(LESION_CATEGORIES, APPEARANCE_LESION_KEY);
         const systemCats = SYSTEM_LESION_KEYS.map((k) => findCategory(LESION_CATEGORIES, k)!);
         return (
           <View>
-            <Text style={styles.stepTitle}>第 4 步 · 剖检病变（可选，强烈建议）</Text>
+            <Text style={styles.stepTitle}>第 5 步 · 剖检病变（可选，强烈建议）</Text>
             {appearanceCat ? (
               <AlwaysOpenChips
                 label={appearanceCat.label}
@@ -897,10 +922,10 @@ export default function DiagnoseScreen() {
           </View>
         );
       }
-      case 4:
+      case 5:
         return (
           <View>
-            <Text style={styles.stepTitle}>第 5 步 · 实验室检测（可选，可拍照识别）</Text>
+            <Text style={styles.stepTitle}>第 6 步 · 实验室检测（可选，可拍照识别）</Text>
             {([
               ['serology', '血清学检测（如 HI 抗体滴度）'],
               ['pathogen', '病原学检测（如 PCR/病毒分离）'],
@@ -923,10 +948,10 @@ export default function DiagnoseScreen() {
             ))}
           </View>
         );
-      case 5:
+      case 6:
         return (
           <View>
-            <Text style={styles.stepTitle}>第 6 步 · 免疫史</Text>
+            <Text style={styles.stepTitle}>第 7 步 · 免疫史</Text>
             <OcrField
               label="免疫程序表"
               multiline
@@ -955,10 +980,10 @@ export default function DiagnoseScreen() {
               placeholder="选择或输入" />
           </View>
         );
-      case 6:
+      case 7:
         return (
           <View>
-            <Text style={styles.stepTitle}>第 7 步 · 用药史</Text>
+            <Text style={styles.stepTitle}>第 8 步 · 用药史</Text>
             <OcrField
               label="最近用药"
               multiline
@@ -986,10 +1011,10 @@ export default function DiagnoseScreen() {
               placeholder="选择或输入" />
           </View>
         );
-      case 7:
+      case 2:
         return (
           <View>
-            <Text style={styles.stepTitle}>第 8 步 · 环境与管理</Text>
+            <Text style={styles.stepTitle}>第 3 步 · 环境与管理（可选，可AI分析）</Text>
             <View style={styles.rowFields}>
               <View style={styles.rowField}>
                 <Field label="温度(℃)" keyboardType="numeric" value={environment.temperature}
@@ -1000,48 +1025,98 @@ export default function DiagnoseScreen() {
                   onChangeText={(v) => setEnvironment({ ...environment, humidity: v })} />
               </View>
             </View>
+            <Field label="空气中氨气含量(ppm)" keyboardType="numeric" value={environment.ammonia}
+              onChangeText={(v) => setEnvironment({ ...environment, ammonia: v })} placeholder="例如：15" />
             <View style={styles.rowFields}>
               <View style={styles.rowField}>
                 <SelectField label="通风" value={environment.ventilation}
                   onChangeText={(v) => setEnvironment({ ...environment, ventilation: v })} options={VENTILATION_OPTIONS} />
               </View>
               <View style={styles.rowField}>
-                <Field label="密度(只/㎡)" keyboardType="numeric" value={environment.density}
-                  onChangeText={(v) => setEnvironment({ ...environment, density: v })} />
-              </View>
-            </View>
-            <View style={styles.rowFields}>
-              <View style={styles.rowField}>
-                <Field label="饲料" value={environment.feed}
-                  onChangeText={(v) => setEnvironment({ ...environment, feed: v })} placeholder="类型/是否霉变" />
-              </View>
-              <View style={styles.rowField}>
-                <Field label="饮水" value={environment.water}
-                  onChangeText={(v) => setEnvironment({ ...environment, water: v })} />
-              </View>
-            </View>
-            <View style={styles.rowFields}>
-              <View style={styles.rowField}>
                 <SelectField label="光照" value={environment.light}
                   onChangeText={(v) => setEnvironment({ ...environment, light: v })} options={LIGHT_OPTIONS} />
               </View>
+            </View>
+            <Text style={styles.catLabel}>水质检测</Text>
+            <View style={styles.rowFields}>
               <View style={styles.rowField}>
-                <SelectField label="最近天气变化" value={environment.weatherChange}
-                  onChangeText={(v) => setEnvironment({ ...environment, weatherChange: v })} options={WEATHER_OPTIONS} />
+                <Field label="pH值" keyboardType="numeric" value={environment.waterPh}
+                  onChangeText={(v) => setEnvironment({ ...environment, waterPh: v })} placeholder="6.5-8.5" />
+              </View>
+              <View style={styles.rowField}>
+                <Field label="总硬度(mg/L)" keyboardType="numeric" value={environment.waterHardness}
+                  onChangeText={(v) => setEnvironment({ ...environment, waterHardness: v })} />
               </View>
             </View>
             <View style={styles.rowFields}>
+              <View style={styles.rowField}>
+                <Field label="余氯(mg/L)" keyboardType="numeric" value={environment.waterChlorine}
+                  onChangeText={(v) => setEnvironment({ ...environment, waterChlorine: v })} />
+              </View>
+              <View style={styles.rowField}>
+                <Field label="水样总菌落数(CFU/ml)" keyboardType="numeric" value={environment.waterBacteria}
+                  onChangeText={(v) => setEnvironment({ ...environment, waterBacteria: v })} />
+              </View>
+            </View>
+            <SelectField label="饲料感官检测" value={environment.feedSensory}
+              onChangeText={(v) => setEnvironment({ ...environment, feedSensory: v })} options={FEED_SENSORY_OPTIONS} />
+            <View style={styles.rowFields}>
+              <View style={styles.rowField}>
+                <Field label="环境中大肠杆菌总数(CFU/ml)" keyboardType="numeric" value={environment.eColi}
+                  onChangeText={(v) => setEnvironment({ ...environment, eColi: v })} />
+              </View>
+              <View style={styles.rowField}>
+                <SelectField label="金黄色葡萄球菌" value={environment.staphylococcus}
+                  onChangeText={(v) => setEnvironment({ ...environment, staphylococcus: v })} options={STAPHYLOCOCCUS_OPTIONS} />
+              </View>
+            </View>
+            <View style={styles.rowFields}>
+              <View style={styles.rowField}>
+                <Field label="密度(只/㎡)" keyboardType="numeric" value={environment.density}
+                  onChangeText={(v) => setEnvironment({ ...environment, density: v })} />
+              </View>
               <View style={styles.rowField}>
                 <SelectField label="人员流动" value={environment.humanTraffic}
                   onChangeText={(v) => setEnvironment({ ...environment, humanTraffic: v })} options={TRAFFIC_OPTIONS} />
               </View>
-              <View style={styles.rowField}>
-                <SelectField label="周边疫情" value={environment.surroundingEpidemic}
-                  onChangeText={(v) => setEnvironment({ ...environment, surroundingEpidemic: v })} options={EPIDEMIC_OPTIONS} />
-              </View>
             </View>
             <SelectField label="生物安全" value={environment.biosecurity}
               onChangeText={(v) => setEnvironment({ ...environment, biosecurity: v })} options={BIOSECURITY_OPTIONS} />
+            <TouchableOpacity
+              style={[styles.envAnalyzeBtn, envAnalyzing && styles.envAnalyzeBtnDisabled]}
+              onPress={runEnvAnalysis}
+              disabled={envAnalyzing}
+            >
+              {envAnalyzing ? (
+                <ActivityIndicator size="small" color="#fff" />
+              ) : (
+                <Ionicons name="search-outline" size={16} color="#fff" />
+              )}
+              <Text style={styles.envAnalyzeBtnText}>
+                {envAnalyzing ? 'AI 分析中…' : '环境因素排查分析'}
+              </Text>
+            </TouchableOpacity>
+            {envAnalysis ? (
+              <View style={styles.envAnalysisCard}>
+                <Text style={styles.envAnalysisSummary}>{envAnalysis.summary}</Text>
+                {envAnalysis.riskFactors?.length ? (
+                  <View style={styles.envAnalysisSection}>
+                    <Text style={styles.envAnalysisLabel}>⚠️ 风险因素</Text>
+                    {envAnalysis.riskFactors.map((r, i) => (
+                      <Text key={i} style={styles.envAnalysisItem}>• {r}</Text>
+                    ))}
+                  </View>
+                ) : null}
+                {envAnalysis.suggestions?.length ? (
+                  <View style={styles.envAnalysisSection}>
+                    <Text style={styles.envAnalysisLabel}>✅ 改善建议</Text>
+                    {envAnalysis.suggestions.map((s, i) => (
+                      <Text key={i} style={styles.envAnalysisItem}>• {s}</Text>
+                    ))}
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
           </View>
         );
       case 8:
@@ -1235,6 +1310,30 @@ const styles = StyleSheet.create({
     backgroundColor: '#f0fdf4', borderWidth: 1, borderColor: '#bbf7d0',
   },
   rateText: { fontSize: 13, color: '#166534', fontWeight: '600' },
+  envAnalyzeBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    marginTop: 16,
+    paddingVertical: 12,
+    borderRadius: 12,
+    backgroundColor: '#22C55E',
+  },
+  envAnalyzeBtnDisabled: { opacity: 0.6 },
+  envAnalyzeBtnText: { color: '#fff', fontSize: 15, fontWeight: 'bold' },
+  envAnalysisCard: {
+    marginTop: 12,
+    padding: 14,
+    borderRadius: 12,
+    backgroundColor: '#f0fdf4',
+    borderWidth: 1,
+    borderColor: '#bbf7d0',
+  },
+  envAnalysisSummary: { fontSize: 14, color: '#166534', lineHeight: 21, fontWeight: '500' },
+  envAnalysisSection: { marginTop: 10 },
+  envAnalysisLabel: { fontSize: 13, color: '#166534', fontWeight: 'bold', marginBottom: 4 },
+  envAnalysisItem: { fontSize: 13, color: '#374151', lineHeight: 20, marginBottom: 2 },
   waitWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 40 },
   waitTitle: { fontSize: 18, fontWeight: 'bold', color: '#111', marginTop: 20 },
   waitSub: { fontSize: 14, color: '#6b7280', textAlign: 'center', marginTop: 10, lineHeight: 20 },

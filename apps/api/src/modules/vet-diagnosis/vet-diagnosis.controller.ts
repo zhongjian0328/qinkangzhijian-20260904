@@ -72,4 +72,10 @@ export class VetDiagnosisController {
   ocr(@Request() req, @Body() dto: { imageUrl?: string; field?: string }) {
     return this.vetDiagnosisService.ocr(dto?.imageUrl ?? '', dto?.field ?? '');
   }
+
+  @Post('environment-analysis')
+  @ApiOperation({ summary: '环境因素排查分析（AI 分析环境检测数据风险与改善建议）' })
+  environmentAnalysis(@Request() req, @Body() dto: { environment?: Record<string, any>; species?: string }) {
+    return this.vetDiagnosisService.environmentAnalysis(dto?.environment ?? {}, dto?.species ?? 'chicken');
+  }
 }

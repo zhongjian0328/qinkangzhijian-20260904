@@ -118,6 +118,18 @@ class VetDiagnosisResult(BaseModel):
     risk_warning: Optional[str] = None  # 危重预警
 
 
+class EnvironmentAnalysisRequest(BaseModel):
+    """环境因素排查分析：根据环境检测数据由 AI 分析风险与改善建议"""
+    environment: Optional[dict] = None
+    species: str = "chicken"
+
+
+class EnvironmentAnalysisResult(BaseModel):
+    summary: str
+    risk_factors: list[str] = []
+    suggestions: list[str] = []
+
+
 @app.get("/health")
 async def health_check():
     return {
@@ -412,12 +424,12 @@ async def diagnose(request: DiagnosisRequest):
 DIM_LABELS = {
     "basic_info": "1. 基本信息",
     "chief_complaint": "2. 主诉与病史",
-    "clinical_symptoms": "3. 临床症状",
-    "necropsy_lesions": "4. 剖检病变",
-    "lab_tests": "5. 实验室检测",
-    "immune_history": "6. 免疫史",
-    "medication_history": "7. 用药史",
-    "environment": "8. 环境与管理",
+    "environment": "3. 环境与管理",
+    "clinical_symptoms": "4. 临床症状",
+    "necropsy_lesions": "5. 剖检病变",
+    "lab_tests": "6. 实验室检测",
+    "immune_history": "7. 免疫史",
+    "medication_history": "8. 用药史",
     "epidemiology": "9. 流行病学",
 }
 
@@ -439,9 +451,12 @@ FIELD_LABELS = {
     "antibodyTest": "抗体检测", "vaccineFailureHistory": "免疫失败史",
     "recentDrugs": "最近用药", "effect": "用药效果", "allergyHistory": "药物过敏史",
     "healthProducts": "保健药物", "withdrawalPeriod": "休药期",
-    "temperature": "温度", "humidity": "湿度", "ventilation": "通风", "density": "密度",
-    "feed": "饲料", "water": "饮水", "light": "光照", "weatherChange": "天气变化",
-    "humanTraffic": "人员流动", "surroundingEpidemic": "周边疫情", "biosecurity": "生物安全",
+    "temperature": "温度(℃)", "humidity": "湿度(%)", "ammonia": "氨气含量(ppm)", "ventilation": "通风",
+    "light": "光照", "waterPh": "水质pH值", "waterHardness": "水质总硬度(mg/L)",
+    "waterChlorine": "水质余氯(mg/L)", "waterBacteria": "水样总菌落数(CFU/ml)",
+    "feedSensory": "饲料感官检测", "eColi": "环境中大肠杆菌总数(CFU/ml)",
+    "staphylococcus": "金黄色葡萄球菌", "density": "密度(只/㎡)",
+    "humanTraffic": "人员流动", "biosecurity": "生物安全",
     "introductionHistory": "引种史", "vaccineSource": "疫苗来源", "flockSource": "鸡群来源",
     "mixedFarming": "混养情况", "wildBirdContact": "野鸟接触", "similarFarms": "同类养殖场",
     "deadBirdDisposal": "病死鸡处理",
@@ -486,12 +501,12 @@ def _build_vet_case_text(req: VetDiagnoseRequest) -> str:
     dims = [
         ("basic_info", req.basic_info),
         ("chief_complaint", req.chief_complaint),
+        ("environment", req.environment),
         ("clinical_symptoms", req.clinical_symptoms),
         ("necropsy_lesions", req.necropsy_lesions),
         ("lab_tests", req.lab_tests),
         ("immune_history", req.immune_history),
         ("medication_history", req.medication_history),
-        ("environment", req.environment),
         ("epidemiology", req.epidemiology),
     ]
     for dim_key, dim_val in dims:
@@ -552,7 +567,7 @@ async def vet_diagnose(request: VetDiagnoseRequest):
     system_prompt = f"""你是一位经验丰富的禽病临床兽医专家，拥有20年临床诊断经验。请根据以下完整的结构化病例信息，进行专业的鉴别诊断。{role_note}
 
 【诊断流程】
-1. 综合分析9大维度信息（基本信息+主诉+临床症状+剖检病变+实验室检测+免疫史+用药史+环境管理+流行病学）
+1. 综合分析9大维度信息（基本信息+主诉+环境管理+临床症状+剖检病变+实验室检测+免疫史+用药史+流行病学）
 2. 列出最可能的疾病，按可能性从高到低排序，给出置信度
 3. 详细列出支持每种疾病的依据（对应到具体症状/病变/检测结果）
 4. 列出已排除的疾病及排除原因
@@ -690,6 +705,76 @@ async def vet_diagnose_ocr(request: VetOcrRequest):
         raise HTTPException(status_code=502, detail=f"AI服务调用失败[{type(e).__name__}]: {e}")
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"报告识别失败: {e}")
+
+
+@app.post("/vet-diagnose/environment-analysis", response_model=EnvironmentAnalysisResult)
+async def environment_analysis(request: EnvironmentAnalysisRequest):
+    """环境因素排查分析：根据环境检测数据（氨气/水质/菌落数/饲料感官等）由 AI 分析风险与改善建议。"""
+    env = request.environment or {}
+    if not env:
+        raise HTTPException(status_code=400, detail="缺少环境检测数据")
+
+    lines = []
+    for field, label in (
+        ("temperature", "温度(℃)"), ("humidity", "湿度(%)"), ("ammonia", "氨气含量(ppm)"),
+        ("ventilation", "通风"), ("light", "光照"), ("waterPh", "水质pH值"),
+        ("waterHardness", "水质总硬度(mg/L)"), ("waterChlorine", "水质余氯(mg/L)"),
+        ("waterBacteria", "水样总菌落数(CFU/ml)"), ("feedSensory", "饲料感官检测"),
+        ("eColi", "环境中大肠杆菌总数(CFU/ml)"), ("staphylococcus", "金黄色葡萄球菌"),
+        ("density", "密度(只/㎡)"), ("humanTraffic", "人员流动"), ("biosecurity", "生物安全"),
+    ):
+        v = env.get(field)
+        if v is not None and v != "":
+            lines.append(f"- {label}：{v}")
+    env_text = "\n".join(lines) if lines else "（未提供环境检测数据）"
+
+    prompt = f"""你是一位禽舍环境管理专家。请根据以下环境检测数据，评估鸡舍环境是否存在诱病风险，并给出改善建议。
+
+禽种: {request.species}
+【环境检测数据】
+{env_text}
+
+请从以下角度分析：氨气浓度（≥20ppm 为高氨气应激）、空气质量、饮水卫生（pH/硬度/余氯/菌落数）、饲料质量（霉变/结块等）、饲养密度、通风光照、生物安全。重点关注可能导致呼吸道疾病、消化道疾病或中毒的环境因素。
+
+请严格按以下 JSON 格式返回，仅返回 JSON，不要其他内容：
+{{
+  "summary": "环境风险综合分析（2-4句话，指出主要风险点与整体评价）",
+  "risk_factors": ["具体风险因素1（含数值判断）", "因素2"],
+  "suggestions": ["改善建议1", "建议2"]
+}}"""
+
+    try:
+        async with httpx.AsyncClient(timeout=DOUBAO_TIMEOUT) as client:
+            response = await client.post(
+                DOUBAO_API_URL,
+                headers={
+                    "Authorization": f"Bearer {DOUBAO_API_KEY}",
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "model": DOUBAO_MODEL,
+                    "thinking": {"type": "disabled"},
+                    "input": [{"role": "user", "content": [{"type": "input_text", "text": prompt}]}],
+                },
+            )
+            response.raise_for_status()
+            data = response.json()
+
+        text = _extract_text(data)
+        if not text:
+            raise HTTPException(status_code=502, detail="AI服务未返回有效文本")
+
+        result = _parse_json(text)
+        result.setdefault("risk_factors", [])
+        result.setdefault("suggestions", [])
+        return EnvironmentAnalysisResult(**result)
+
+    except httpx.HTTPError as e:
+        raise HTTPException(status_code=502, detail=f"AI服务调用失败[{type(e).__name__}]: {e}")
+    except (json.JSONDecodeError, KeyError, TypeError) as e:
+        raise HTTPException(status_code=502, detail=f"AI返回结果解析失败: {e}")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"环境分析失败: {e}")
 
 
 @app.post("/prevention/generate", response_model=PreventionPlanResult)

@@ -269,4 +269,27 @@ export class VetDiagnosisService {
       clearTimeout(timeout);
     }
   }
+
+  async environmentAnalysis(environment: Record<string, any>, species = 'chicken') {
+    if (!environment || Object.keys(environment).length === 0) {
+      throw new BadRequestException('缺少环境检测数据');
+    }
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 90000);
+    try {
+      const response = await fetch(`${this.aiUrl()}/vet-diagnose/environment-analysis`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ environment, species }),
+        signal: controller.signal,
+      });
+      if (!response.ok) {
+        throw new Error(`环境分析返回 ${response.status}: ${await response.text()}`);
+      }
+      return response.json();
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
 }

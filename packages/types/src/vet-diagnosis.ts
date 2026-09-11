@@ -70,17 +70,28 @@ export interface CaseMedicationHistory {
 }
 
 export interface CaseEnvironment {
-  temperature: string;
-  humidity: string;
-  ventilation: string;
-  density: string;
-  feed: string;
-  water: string;
-  light: string;
-  weatherChange: string;
-  humanTraffic: string;
-  surroundingEpidemic: string;
-  biosecurity: string;
+  temperature: string; // 温度(℃)
+  humidity: string; // 湿度(%)
+  ammonia: string; // 氨气含量(ppm)
+  ventilation: string; // 通风
+  light: string; // 光照
+  waterPh: string; // 水质pH值
+  waterHardness: string; // 水质总硬度(mg/L)
+  waterChlorine: string; // 水质余氯(mg/L)
+  waterBacteria: string; // 水样总菌落数(CFU/ml)
+  feedSensory: string; // 饲料感官检测
+  eColi: string; // 环境中大肠杆菌总数(CFU/ml)
+  staphylococcus: string; // 金黄色葡萄球菌
+  density: string; // 密度(只/㎡)
+  humanTraffic: string; // 人员流动
+  biosecurity: string; // 生物安全
+}
+
+/** 环境因素排查分析结果（AI 分析） */
+export interface EnvironmentAnalysis {
+  summary: string;
+  riskFactors: string[];
+  suggestions: string[];
 }
 
 export interface CaseEpidemiology {

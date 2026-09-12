@@ -419,18 +419,18 @@ async def diagnose(request: DiagnosisRequest):
         raise HTTPException(status_code=500, detail=f"诊断失败: {e}")
 
 
-# ---------------- AI兽医诊断（结构化 9 维 + 多模态豆包） ----------------
+# ---------------- AI兽医诊断（结构化 8 维 + 多模态豆包） ----------------
 
 DIM_LABELS = {
     "basic_info": "1. 基本信息",
     "chief_complaint": "2. 主诉与病史",
-    "environment": "3. 环境与管理",
-    "clinical_symptoms": "4. 临床症状",
-    "necropsy_lesions": "5. 剖检病变",
-    "lab_tests": "6. 实验室检测",
-    "immune_history": "7. 免疫史",
-    "medication_history": "8. 用药史",
-    "epidemiology": "9. 流行病学",
+    "immune_history": "3.1 免疫史",
+    "medication_history": "3.2 用药史",
+    "environment": "4. 环境检测",
+    "epidemiology": "5. 流行病学调查",
+    "clinical_symptoms": "6. 临床症状检查",
+    "necropsy_lesions": "7. 剖检信息",
+    "lab_tests": "8. 实验室检测结果",
 }
 
 FIELD_LABELS = {
@@ -496,18 +496,18 @@ def _fmt_field(label: str, value) -> str:
 
 
 def _build_vet_case_text(req: VetDiagnoseRequest) -> str:
-    """把 9 大维度结构化信息组装为紧凑的专业病例文本。"""
+    """把 8 大维度结构化信息组装为紧凑的专业病例文本。"""
     lines = ["【病例信息】"]
     dims = [
         ("basic_info", req.basic_info),
         ("chief_complaint", req.chief_complaint),
+        ("immune_history", req.immune_history),
+        ("medication_history", req.medication_history),
         ("environment", req.environment),
+        ("epidemiology", req.epidemiology),
         ("clinical_symptoms", req.clinical_symptoms),
         ("necropsy_lesions", req.necropsy_lesions),
         ("lab_tests", req.lab_tests),
-        ("immune_history", req.immune_history),
-        ("medication_history", req.medication_history),
-        ("epidemiology", req.epidemiology),
     ]
     for dim_key, dim_val in dims:
         if not dim_val:
@@ -557,7 +557,7 @@ def _collect_vet_symptoms(req: VetDiagnoseRequest) -> list[str]:
 
 @app.post("/vet-diagnose", response_model=VetDiagnosisResult)
 async def vet_diagnose(request: VetDiagnoseRequest):
-    """AI兽医诊断：结构化 9 维信息 + 多模态豆包深度鉴别诊断（对齐 doc v2 第四章）。"""
+    """AI兽医诊断：结构化 8 维信息 + 多模态豆包深度鉴别诊断（对齐 doc v2 第四章）。"""
 
     case_text = _build_vet_case_text(request)
     symptoms = _collect_vet_symptoms(request)
@@ -567,7 +567,7 @@ async def vet_diagnose(request: VetDiagnoseRequest):
     system_prompt = f"""你是一位经验丰富的禽病临床兽医专家，拥有20年临床诊断经验。请根据以下完整的结构化病例信息，进行专业的鉴别诊断。{role_note}
 
 【诊断流程】
-1. 综合分析9大维度信息（基本信息+主诉+环境管理+临床症状+剖检病变+实验室检测+免疫史+用药史+流行病学）
+1. 综合分析8大维度信息（基本信息+主诉与病史+免疫史与用药史+环境检测+流行病学调查+临床症状检查+剖检信息+实验室检测结果）
 2. 列出最可能的疾病，按可能性从高到低排序，给出置信度
 3. 详细列出支持每种疾病的依据（对应到具体症状/病变/检测结果）
 4. 列出已排除的疾病及排除原因

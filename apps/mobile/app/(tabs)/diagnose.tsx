@@ -74,8 +74,64 @@ const WILDBIRD_OPTIONS = ['无', '偶有', '频繁'];
 const FARMS_OPTIONS = ['无', '周边有', '周边有疫情'];
 const DISPOSAL_OPTIONS = ['无害化处理', '深埋', '焚烧', '随意丢弃'];
 
-const PROGRESSION_TEMPLATE =
-  '鸡群于数日前开始出现异常，初期表现轻微，随后逐渐加重并蔓延。发病以来采食量、饮水量及产蛋情况有所变化，已采取相应处理但效果有限。';
+// 精准模板：主诉常见选项（对齐临床症状分类，减少手动输入）
+const CHIEF_COMPLAINT_OPTIONS = [
+  '精神沉郁、采食下降',
+  '咳嗽、打喷嚏、呼吸困难',
+  '拉稀腹泻、粪便异常',
+  '产蛋率突然下降',
+  '鸡群突然死亡增多',
+  '神经症状（扭颈、瘫痪）',
+  '生长发育迟缓、均匀度差',
+];
+
+// 既往病史常见选项
+const PAST_HISTORY_OPTIONS = [
+  '无',
+  '曾患新城疫',
+  '曾患禽流感',
+  '曾患传染性支气管炎',
+  '曾患传染性法氏囊病',
+  '曾患大肠杆菌病',
+  '曾患球虫病',
+  '曾患支原体病',
+  '曾患沙门氏菌病',
+];
+
+// 免疫程序表常用模板（精确适配常见商品蛋鸡/肉鸡程序）
+const IMMUNE_PROGRAM_TEMPLATE = [
+  '1日龄 马立克氏病疫苗（颈部皮下注射）',
+  '7日龄 新城疫Ⅳ系+传支H120（滴鼻点眼）',
+  '14日龄 传染性法氏囊中等毒力苗（饮水）',
+  '21日龄 新城疫Ⅳ系+传支H52（饮水）',
+  '28日龄 禽流感H5+H7灭活苗（肌注）',
+  '42日龄 禽流感H9灭活苗（肌注）',
+  '56日龄 新城疫灭活苗（肌注）',
+];
+
+// 常用药物快速选项
+const COMMON_DRUGS = [
+  '阿莫西林', '恩诺沙星', '氟苯尼考', '多西环素', '泰乐菌素', '替米考星',
+  '阿莫西林克拉维酸', '地克珠利', '妥曲珠利', '磺胺氯吡嗪钠', '清瘟败毒散', '双黄连口服液',
+];
+
+// 常用保健药物快速选项
+const COMMON_HEALTH_PRODUCTS = [
+  '电解多维', '益生菌', '鱼肝油', '黄芪多糖', '大蒜素', '脱霉剂', '酸化剂', '维生素C',
+];
+
+// 发病经过自适应模板：根据已填写的基本信息/主诉/发病时间生成精准描述
+function buildProgressionTemplate(species: string, onsetTime: string, mainProblem: string): string {
+  const sp = species || '鸡';
+  const onset = onsetTime || '数日前';
+  const problem = mainProblem || '精神沉郁、采食下降';
+  return `${sp}群于${onset}开始出现异常，主要表现为${problem}，初期症状较轻，随后逐渐加重并在群内蔓延。发病以来采食量、饮水量及产蛋情况有所变化，已采取相应处理但效果有限（请按实际情况修改补充）：`;
+}
+
+// 字符串数组的增删切换（用于常用药物/保健药物快速选择）
+function toggleItem(list: string[], item: string): string[] {
+  return list.includes(item) ? list.filter((x) => x !== item) : [...list, item];
+}
 
 const MAX_CLINICAL_PHOTOS = 15;
 const MAX_NECROPSY_PHOTOS = 20;
@@ -83,13 +139,12 @@ const MAX_NECROPSY_PHOTOS = 20;
 const STEPS = [
   '基本信息',
   '主诉与病史',
-  '环境与管理',
-  '临床症状',
-  '剖检病变',
-  '实验室检测',
-  '免疫史',
-  '用药史',
-  '流行病学',
+  '免疫史与用药史',
+  '环境检测',
+  '流行病学调查',
+  '临床症状检查',
+  '剖检信息',
+  '实验室检测结果',
 ];
 
 const WAIT_TIPS = [
@@ -335,6 +390,8 @@ function OcrField(props: {
   multiline?: boolean;
   placeholder?: string;
   ocrHint: string;
+  templateLabel?: string;
+  onTemplate?: () => void;
 }) {
   const [busy, setBusy] = useState(false);
 
@@ -389,14 +446,22 @@ function OcrField(props: {
     <View style={styles.fieldWrap}>
       <View style={styles.ocrFieldLabelRow}>
         <Text style={styles.fieldLabel}>{props.label}</Text>
-        <TouchableOpacity style={styles.ocrBtn} onPress={choose} disabled={busy}>
-          {busy ? (
-            <ActivityIndicator size="small" color="#22C55E" />
-          ) : (
-            <Ionicons name="camera-outline" size={14} color="#22C55E" />
-          )}
-          <Text style={styles.ocrBtnText}>{busy ? '识别中…' : '拍照识别'}</Text>
-        </TouchableOpacity>
+        <View style={styles.ocrBtnRow}>
+          {props.onTemplate ? (
+            <TouchableOpacity style={styles.ocrBtn} onPress={props.onTemplate}>
+              <Ionicons name="create-outline" size={14} color="#22C55E" />
+              <Text style={styles.ocrBtnText}>{props.templateLabel ?? '使用模板'}</Text>
+            </TouchableOpacity>
+          ) : null}
+          <TouchableOpacity style={styles.ocrBtn} onPress={choose} disabled={busy}>
+            {busy ? (
+              <ActivityIndicator size="small" color="#22C55E" />
+            ) : (
+              <Ionicons name="camera-outline" size={14} color="#22C55E" />
+            )}
+            <Text style={styles.ocrBtnText}>{busy ? '识别中…' : '拍照识别'}</Text>
+          </TouchableOpacity>
+        </View>
       </View>
       <TextInput
         style={[styles.input, props.multiline && styles.inputMulti]}
@@ -437,7 +502,7 @@ function WaitingView() {
     <View style={styles.waitWrap}>
       <ActivityIndicator size="large" color="#22C55E" />
       <Text style={styles.waitTitle}>AI 正在深度分析病例…</Text>
-      <Text style={styles.waitSub}>综合 9 大维度信息进行鉴别诊断，预计 15–30 秒，请稍候</Text>
+      <Text style={styles.waitSub}>综合 8 大维度信息进行鉴别诊断，预计 15–30 秒，请稍候</Text>
       <View style={styles.tipCard}>
         <Ionicons name="bulb-outline" size={16} color="#F59E0B" />
         <Text style={styles.tipText}>{WAIT_TIPS[tipIndex]}</Text>
@@ -532,9 +597,6 @@ export default function DiagnoseScreen() {
       return { ...prev, [key]: nextChecked };
     });
   };
-
-  const splitList = (text: string) =>
-    text.split(/[,，、;；\s]+/).map((s) => s.trim()).filter(Boolean);
 
   const allSymptoms = Object.values(clinicalSymptoms).flat();
   const allLesions = Object.values(necropsyLesions).flat();
@@ -744,9 +806,9 @@ export default function DiagnoseScreen() {
         return (
           <View>
             <Text style={styles.stepTitle}>第 2 步 · 主诉与病史（必填）</Text>
-            <Field label="主诉" required value={chiefComplaint.mainProblem}
+            <SelectField label="主诉" required value={chiefComplaint.mainProblem}
               onChangeText={(v) => setChiefComplaint({ ...chiefComplaint, mainProblem: v })}
-              placeholder="例如：产蛋下降伴死亡" />
+              options={CHIEF_COMPLAINT_OPTIONS} placeholder="选择常见主诉或自由输入" />
             <SelectField label="发病时间" value={chiefComplaint.onsetTime}
               onChangeText={(v) => setChiefComplaint({ ...chiefComplaint, onsetTime: v })} options={ONSET_OPTIONS}
               placeholder="选择或输入" />
@@ -761,7 +823,7 @@ export default function DiagnoseScreen() {
               <Text style={styles.fieldLabel}>发病经过</Text>
               <TouchableOpacity
                 style={styles.ocrBtn}
-                onPress={() => setChiefComplaint({ ...chiefComplaint, progression: PROGRESSION_TEMPLATE })}
+                onPress={() => setChiefComplaint({ ...chiefComplaint, progression: buildProgressionTemplate(basicInfo.species, chiefComplaint.onsetTime, chiefComplaint.mainProblem) })}
               >
                 <Ionicons name="create-outline" size={14} color="#22C55E" />
                 <Text style={styles.ocrBtnText}>使用模板</Text>
@@ -789,17 +851,17 @@ export default function DiagnoseScreen() {
                   onPress={() => setChiefComplaint({ ...chiefComplaint, transmissionSpeed: s })} />
               ))}
             </View>
-            <Field label="既往病史" multiline value={chiefComplaint.pastHistory}
+            <SelectField label="既往病史" value={chiefComplaint.pastHistory}
               onChangeText={(v) => setChiefComplaint({ ...chiefComplaint, pastHistory: v })}
-              placeholder="过去半年内发生过什么病" />
+              options={PAST_HISTORY_OPTIONS} placeholder="选择或输入" />
           </View>
         );
-      case 3: {
+      case 5: {
         const generalCat = findCategory(SYMPTOM_CATEGORIES, GENERAL_SYMPTOM_KEY);
         const specificCats = SPECIFIC_SYMPTOM_KEYS.map((k) => findCategory(SYMPTOM_CATEGORIES, k)!);
         return (
           <View>
-            <Text style={styles.stepTitle}>第 4 步 · 临床症状（可勾选）</Text>
+            <Text style={styles.stepTitle}>第 6 步 · 临床症状检查（可勾选）</Text>
             {generalCat ? (
               <AlwaysOpenChips
                 label={generalCat.label}
@@ -858,12 +920,12 @@ export default function DiagnoseScreen() {
           </View>
         );
       }
-      case 4: {
+      case 6: {
         const appearanceCat = findCategory(LESION_CATEGORIES, APPEARANCE_LESION_KEY);
         const systemCats = SYSTEM_LESION_KEYS.map((k) => findCategory(LESION_CATEGORIES, k)!);
         return (
           <View>
-            <Text style={styles.stepTitle}>第 5 步 · 剖检病变（可选，强烈建议）</Text>
+            <Text style={styles.stepTitle}>第 7 步 · 剖检信息（可选，强烈建议）</Text>
             {appearanceCat ? (
               <AlwaysOpenChips
                 label={appearanceCat.label}
@@ -922,10 +984,10 @@ export default function DiagnoseScreen() {
           </View>
         );
       }
-      case 5:
+      case 7:
         return (
           <View>
-            <Text style={styles.stepTitle}>第 6 步 · 实验室检测（可选，可拍照识别）</Text>
+            <Text style={styles.stepTitle}>第 8 步 · 实验室检测结果（可选，可拍照识别）</Text>
             {([
               ['serology', '血清学检测（如 HI 抗体滴度）'],
               ['pathogen', '病原学检测（如 PCR/病毒分离）'],
@@ -948,10 +1010,12 @@ export default function DiagnoseScreen() {
             ))}
           </View>
         );
-      case 6:
+      case 2:
         return (
           <View>
-            <Text style={styles.stepTitle}>第 7 步 · 免疫史</Text>
+            <Text style={styles.stepTitle}>第 3 步 · 免疫史与用药史</Text>
+
+            <Text style={styles.sectionTitle}>免疫史</Text>
             <OcrField
               label="免疫程序表"
               multiline
@@ -961,6 +1025,8 @@ export default function DiagnoseScreen() {
               onPhotos={setProgramPhotos}
               ocrHint="免疫程序表"
               placeholder="可拍照识别免疫程序表，或手动输入（每行一条）"
+              templateLabel="使用模板"
+              onTemplate={() => setImmuneHistory({ ...immuneHistory, program: [...immuneHistory.program, ...IMMUNE_PROGRAM_TEMPLATE.filter((p) => !immuneHistory.program.includes(p))] })}
             />
             <SelectField label="最近一次免疫" value={immuneHistory.lastVaccine}
               onChangeText={(v) => setImmuneHistory({ ...immuneHistory, lastVaccine: v })} options={VACCINE_OPTIONS}
@@ -978,12 +1044,8 @@ export default function DiagnoseScreen() {
             <SelectField label="免疫失败史" value={immuneHistory.vaccineFailureHistory}
               onChangeText={(v) => setImmuneHistory({ ...immuneHistory, vaccineFailureHistory: v })} options={FAILURE_OPTIONS}
               placeholder="选择或输入" />
-          </View>
-        );
-      case 7:
-        return (
-          <View>
-            <Text style={styles.stepTitle}>第 8 步 · 用药史</Text>
+
+            <Text style={styles.sectionTitle}>用药史</Text>
             <OcrField
               label="最近用药"
               multiline
@@ -994,6 +1056,13 @@ export default function DiagnoseScreen() {
               ocrHint="用药记录"
               placeholder="可拍照识别用药记录，或手动输入（每行一条）"
             />
+            <Text style={styles.catLabel}>常用药物（点选快速添加）</Text>
+            <View style={styles.row}>
+              {COMMON_DRUGS.map((d) => (
+                <Chip key={d} label={d} active={medicationHistory.recentDrugs.includes(d)}
+                  onPress={() => setMedicationHistory({ ...medicationHistory, recentDrugs: toggleItem(medicationHistory.recentDrugs, d) })} />
+              ))}
+            </View>
             <Text style={styles.catLabel}>用药效果</Text>
             <View style={styles.row}>
               {EFFECTS.map((e) => (
@@ -1004,17 +1073,22 @@ export default function DiagnoseScreen() {
             <SelectField label="药物过敏/不良反应史" value={medicationHistory.allergyHistory}
               onChangeText={(v) => setMedicationHistory({ ...medicationHistory, allergyHistory: v })} options={ALLERGY_OPTIONS}
               placeholder="选择或输入" />
-            <Field label="常用保健药物" multiline value={medicationHistory.healthProducts.join('、')}
-              onChangeText={(v) => setMedicationHistory({ ...medicationHistory, healthProducts: splitList(v) })} />
+            <Text style={styles.catLabel}>常用保健药物（点选）</Text>
+            <View style={styles.row}>
+              {COMMON_HEALTH_PRODUCTS.map((h) => (
+                <Chip key={h} label={h} active={medicationHistory.healthProducts.includes(h)}
+                  onPress={() => setMedicationHistory({ ...medicationHistory, healthProducts: toggleItem(medicationHistory.healthProducts, h) })} />
+              ))}
+            </View>
             <SelectField label="休药期情况" value={medicationHistory.withdrawalPeriod}
               onChangeText={(v) => setMedicationHistory({ ...medicationHistory, withdrawalPeriod: v })} options={WITHDRAWAL_OPTIONS}
               placeholder="选择或输入" />
           </View>
         );
-      case 2:
+      case 3:
         return (
           <View>
-            <Text style={styles.stepTitle}>第 3 步 · 环境与管理（可选，可AI分析）</Text>
+            <Text style={styles.stepTitle}>第 4 步 · 环境检测（可选，可AI分析）</Text>
             <View style={styles.rowFields}>
               <View style={styles.rowField}>
                 <Field label="温度(℃)" keyboardType="numeric" value={environment.temperature}
@@ -1119,10 +1193,10 @@ export default function DiagnoseScreen() {
             ) : null}
           </View>
         );
-      case 8:
+      case 4:
         return (
           <View>
-            <Text style={styles.stepTitle}>第 9 步 · 流行病学</Text>
+            <Text style={styles.stepTitle}>第 5 步 · 流行病学调查</Text>
             <SelectField label="引种史（近6个月）" value={epidemiology.introductionHistory}
               onChangeText={(v) => setEpidemiology({ ...epidemiology, introductionHistory: v })} options={INTRO_OPTIONS} />
             <SelectField label="疫苗来源" value={epidemiology.vaccineSource}
@@ -1155,7 +1229,7 @@ export default function DiagnoseScreen() {
             <Text style={styles.libraryLink}>{isFarmer ? '诊断历史' : '病例库'}</Text>
           </TouchableOpacity>
         </View>
-        <Text style={styles.subtitle}>结构化 9 维信息采集 · 豆包深度诊断 · 离线兜底</Text>
+        <Text style={styles.subtitle}>结构化 8 维信息采集 · 豆包深度诊断 · 离线兜底</Text>
       </View>
 
       {loading ? (
@@ -1217,6 +1291,10 @@ const styles = StyleSheet.create({
   scrollContent: { padding: 20, paddingBottom: 24 },
   stepTitle: { fontSize: 16, fontWeight: 'bold', marginBottom: 14 },
   catLabel: { fontSize: 14, fontWeight: '600', color: '#374151', marginTop: 14, marginBottom: 8 },
+  sectionTitle: {
+    fontSize: 15, fontWeight: 'bold', color: '#111', marginTop: 22, marginBottom: 4,
+    paddingBottom: 8, borderBottomWidth: 1, borderBottomColor: '#f0f0f0',
+  },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   rowFields: { flexDirection: 'row', gap: 12, alignItems: 'flex-start' },
   rowField: { flex: 1 },
@@ -1292,6 +1370,7 @@ const styles = StyleSheet.create({
   noteToggleText: { fontSize: 14, fontWeight: '600', color: '#374151' },
   noteInput: { marginTop: 10 },
   ocrFieldLabelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 },
+  ocrBtnRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginLeft: 8 },
   ocrBtn: {
     flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 5,
     borderRadius: 14, backgroundColor: '#ecfdf5', borderWidth: 1, borderColor: '#a7f3d0',

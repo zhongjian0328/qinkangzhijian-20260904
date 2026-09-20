@@ -396,33 +396,29 @@ function OcrField(props: {
   onTemplate?: () => void;
 }) {
   const [busy, setBusy] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
 
-  const pickAndOcr = async (source: 'camera' | 'library') => {
+  // 单张照片：上传 → OCR，返回 { url, text }
+  const ocrOne = async (uri: string) => {
+    const dataUri = await uriToDataUri(uri);
+    const up = await vetDiagnosisApi.upload([dataUri]);
+    const url = up.urls[0];
+    const ocr = await vetDiagnosisApi.ocr(url, props.ocrHint);
+    return { url, text: (ocr.text ?? '').trim() };
+  };
+
+  const pickAndOcrCamera = async () => {
     try {
-      let res;
-      if (source === 'camera') {
-        const { status } = await ImagePicker.requestCameraPermissionsAsync();
-        if (status !== 'granted') {
-          Alert.alert('需要权限', '请允许使用相机');
-          return;
-        }
-        res = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.8 });
-      } else {
-        const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-        if (status !== 'granted') {
-          Alert.alert('需要权限', '请允许访问相册');
-          return;
-        }
-        res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8 });
+      const { status } = await ImagePicker.requestCameraPermissionsAsync();
+      if (status !== 'granted') {
+        Alert.alert('需要权限', '请允许使用相机');
+        return;
       }
+      const res = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.8 });
       if (res.canceled || !res.assets?.length) return;
 
       setBusy(true);
-      const dataUri = await uriToDataUri(res.assets[0].uri);
-      const up = await vetDiagnosisApi.upload([dataUri]);
-      const url = up.urls[0];
-      const ocr = await vetDiagnosisApi.ocr(url, props.ocrHint);
-      const text = (ocr.text ?? '').trim();
+      const { url, text } = await ocrOne(res.assets[0].uri);
       if (text) {
         props.onChangeText(props.value ? `${props.value}\n${text}` : text);
       } else {
@@ -436,10 +432,35 @@ function OcrField(props: {
     }
   };
 
+  // 从相册多选：依次上传 + OCR，逐张填入文本并保留照片（老手机/OEM ROM 也能多选）
+  const onLibraryPicked = async (uris: string[]) => {
+    if (!uris.length) return;
+    setBusy(true);
+    try {
+      const urls: string[] = [];
+      const texts: string[] = [];
+      for (const uri of uris) {
+        const { url, text } = await ocrOne(uri);
+        urls.push(url);
+        if (text) texts.push(text);
+      }
+      if (texts.length) {
+        props.onChangeText(props.value ? `${props.value}\n${texts.join('\n')}` : texts.join('\n'));
+      } else {
+        Alert.alert('未识别到内容', '图片中未识别到文字，请换更清晰的报告照片');
+      }
+      props.onPhotos([...props.photos, ...urls]);
+    } catch (e) {
+      Alert.alert('识别失败', e instanceof Error ? e.message : '请稍后重试');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const choose = () => {
     Alert.alert('拍照识别', props.ocrHint, [
-      { text: '拍照', onPress: () => pickAndOcr('camera') },
-      { text: '从相册选择', onPress: () => pickAndOcr('library') },
+      { text: '拍照', onPress: pickAndOcrCamera },
+      { text: '从相册选择', onPress: () => setPickerOpen(true) },
       { text: '取消', style: 'cancel' },
     ]);
   };
@@ -489,6 +510,13 @@ function OcrField(props: {
           ))}
         </View>
       ) : null}
+      <MultiPhotoPicker
+        visible={pickerOpen}
+        onClose={() => setPickerOpen(false)}
+        onConfirm={onLibraryPicked}
+        max={9}
+        title={`选择${props.label}`}
+      />
     </View>
   );
 }

@@ -12,8 +12,8 @@ import {
 } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import * as ImagePicker from 'expo-image-picker';
 import * as FileSystem from 'expo-file-system';
+import MultiPhotoPicker from '../src/components/MultiPhotoPicker';
 import { Certification, CertificationType, CertificationStatus } from '@qinkang/types';
 import { certificationApi } from '../src/api/certification';
 import { diagnosisApi } from '../src/api/diagnosis';
@@ -104,6 +104,7 @@ export default function CertificationScreen() {
   const [type, setType] = useState<CertificationType>(user?.role === 'student' ? 'student' : user?.role === 'vet' ? 'vet' : user?.role === 'merchant' ? 'merchant' : user?.role === 'institution' ? 'institution' : 'farmer');
   const [form, setForm] = useState<Record<string, string>>({});
   const [imageUris, setImageUris] = useState<string[]>([]);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   useFocusEffect(
@@ -129,26 +130,22 @@ export default function CertificationScreen() {
   );
 
   const pickImages = async () => {
-    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (status !== 'granted') {
-      Alert.alert('需要权限', '请允许访问相册以选择证件照片');
+    if (imageUris.length >= 3) {
+      Alert.alert('提示', '最多上传 3 张证件照片');
       return;
     }
-    const picked = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      allowsMultipleSelection: true,
-      quality: 0.8,
+    setPickerOpen(true);
+  };
+
+  const onImagesPicked = (newUris: string[]) => {
+    setImageUris((prev) => {
+      const next = [...prev];
+      for (const uri of newUris) {
+        if (next.length >= 3) break;
+        if (!next.includes(uri)) next.push(uri);
+      }
+      return next;
     });
-    if (!picked.canceled && picked.assets?.length) {
-      setImageUris((prev) => {
-        const next = [...prev];
-        for (const asset of picked.assets) {
-          if (next.length >= 3) break;
-          if (!next.includes(asset.uri)) next.push(asset.uri);
-        }
-        return next;
-      });
-    }
   };
 
   const removeImage = (uri: string) => setImageUris((prev) => prev.filter((u) => u !== uri));
@@ -329,6 +326,14 @@ export default function CertificationScreen() {
           <Text style={styles.submitHint}>提交后 1-3 个工作日内完成审核，结果将通过消息通知</Text>
         </View>
       ) : null}
+
+      <MultiPhotoPicker
+        visible={pickerOpen}
+        onClose={() => setPickerOpen(false)}
+        onConfirm={onImagesPicked}
+        max={3 - imageUris.length}
+        title="选择证件照片"
+      />
     </View>
   );
 }

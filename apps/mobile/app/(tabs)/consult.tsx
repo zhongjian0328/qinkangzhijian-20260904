@@ -15,8 +15,8 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import * as ImagePicker from 'expo-image-picker';
 import * as FileSystem from 'expo-file-system';
+import MultiPhotoPicker from '../../src/components/MultiPhotoPicker';
 import { ConsultMessage, ConsultSession } from '@qinkang/types';
 import { consultApi } from '../../src/api/consult';
 import { diagnosisApi } from '../../src/api/diagnosis';
@@ -89,6 +89,7 @@ export default function ConsultScreen() {
   const [sessions, setSessions] = useState<ConsultSession[]>([]);
   const [showHistory, setShowHistory] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const listRef = useRef<FlatList<ConsultMessage>>(null);
 
   const welcome: ConsultMessage = {
@@ -104,26 +105,18 @@ export default function ConsultScreen() {
       Alert.alert('提示', '单条消息最多附加 3 张图片');
       return;
     }
-    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (status !== 'granted') {
-      Alert.alert('需要权限', '请允许访问相册以选择图片');
-      return;
-    }
-    const picked = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      allowsMultipleSelection: true,
-      quality: 0.8,
+    setPickerOpen(true);
+  };
+
+  const onImagesPicked = (newUris: string[]) => {
+    setImages((prev) => {
+      const next = [...prev];
+      for (const uri of newUris) {
+        if (next.length >= 3) break;
+        if (!next.includes(uri)) next.push(uri);
+      }
+      return next;
     });
-    if (!picked.canceled && picked.assets?.length) {
-      setImages((prev) => {
-        const next = [...prev];
-        for (const asset of picked.assets) {
-          if (next.length >= 3) break;
-          if (!next.includes(asset.uri)) next.push(asset.uri);
-        }
-        return next;
-      });
-    }
   };
 
   const newSession = () => {
@@ -460,6 +453,13 @@ export default function ConsultScreen() {
           </View>
         </>
       )}
+      <MultiPhotoPicker
+        visible={pickerOpen}
+        onClose={() => setPickerOpen(false)}
+        onConfirm={onImagesPicked}
+        max={3 - images.length}
+        title="选择图片"
+      />
     </KeyboardAvoidingView>
   );
 }

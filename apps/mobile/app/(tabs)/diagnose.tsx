@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import * as FileSystem from 'expo-file-system';
+import MultiPhotoPicker from '../../src/components/MultiPhotoPicker';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import type {
@@ -291,25 +292,17 @@ function NumberSelectField(props: {
 }
 
 function PhotoRow(props: { uris: string[]; onAdd: (uris: string[]) => void; onRemove: (uri: string) => void; max: number; label: string }) {
+  const [pickerOpen, setPickerOpen] = useState(false);
   const pick = async () => {
-    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (status !== 'granted') {
-      Alert.alert('需要权限', '请允许访问相册以选择照片');
-      return;
+    setPickerOpen(true);
+  };
+  const onPicked = (newUris: string[]) => {
+    const next = [...props.uris];
+    for (const uri of newUris) {
+      if (next.length >= props.max) break;
+      if (!next.includes(uri)) next.push(uri);
     }
-    const picked = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      allowsMultipleSelection: true,
-      quality: 0.8,
-    });
-    if (!picked.canceled && picked.assets?.length) {
-      const next = [...props.uris];
-      for (const asset of picked.assets) {
-        if (next.length >= props.max) break;
-        if (!next.includes(asset.uri)) next.push(asset.uri);
-      }
-      props.onAdd(next);
-    }
+    props.onAdd(next);
   };
 
   return (
@@ -336,6 +329,13 @@ function PhotoRow(props: { uris: string[]; onAdd: (uris: string[]) => void; onRe
           </TouchableOpacity>
         ) : null}
       </View>
+      <MultiPhotoPicker
+        visible={pickerOpen}
+        onClose={() => setPickerOpen(false)}
+        onConfirm={onPicked}
+        max={props.max - props.uris.length}
+        title={`选择${props.label}`}
+      />
     </View>
   );
 }

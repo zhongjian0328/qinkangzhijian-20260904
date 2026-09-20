@@ -1,5 +1,5 @@
 import { useState, useCallback } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Alert } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Alert, ScrollView } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import Constants from 'expo-constants';
 import { useAuthStore } from '../../src/store/auth';
@@ -67,7 +67,7 @@ export default function ProfileScreen() {
 
   if (!user) {
     return (
-      <View style={styles.container}>
+      <ScrollView style={styles.container} contentContainerStyle={styles.content}>
         <View style={styles.header}>
           <Text style={styles.name}>未登录</Text>
           <Text style={styles.desc}>登录后享受完整功能</Text>
@@ -75,12 +75,12 @@ export default function ProfileScreen() {
         <TouchableOpacity style={styles.loginButton} onPress={() => router.replace('/login')}>
           <Text style={styles.loginText}>登录/注册</Text>
         </TouchableOpacity>
-      </View>
+      </ScrollView>
     );
   }
 
   return (
-    <View style={styles.container}>
+    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
       <View style={styles.header}>
         <Text style={styles.name}>{user.username}</Text>
         <Text style={styles.desc}>
@@ -144,13 +144,14 @@ export default function ProfileScreen() {
         <Text style={styles.logoutText}>退出登录</Text>
       </TouchableOpacity>
 
-      <Text style={styles.version}>禽康智检 v{Constants.expoConfig?.version ?? '4.7.0'}</Text>
-    </View>
+      <Text style={styles.version}>禽康智检 v{Constants.expoConfig?.version ?? '4.8.0'}</Text>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#f5f5f5' },
+  content: { paddingBottom: 32 },
   header: { paddingHorizontal: 30, paddingTop: 64, paddingBottom: 24, alignItems: 'center', backgroundColor: '#22C55E' },
   name: { fontSize: 20, fontWeight: 'bold', color: '#fff' },
   desc: { fontSize: 12, color: '#e0ffe0', marginTop: 4 },

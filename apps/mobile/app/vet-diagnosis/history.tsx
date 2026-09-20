@@ -11,6 +11,7 @@ import { useRouter } from 'expo-router';
 import type { VetCase } from '@qinkang/types';
 import { vetDiagnosisApi } from '../../src/api/vet-diagnosis';
 import { useAuthStore } from '../../src/store/auth';
+import { offlineCases } from '../../src/store/offline-cases';
 
 const STATUS_LABEL: Record<string, string> = {
   draft: '草稿', submitted: '已提交', analyzing: '分析中',
@@ -28,8 +29,19 @@ export default function VetCaseLibraryScreen() {
   useEffect(() => {
     (async () => {
       try {
-        const data = await vetDiagnosisApi.list({ take: 50 });
-        setCases(data);
+        const [server, local] = await Promise.all([
+          vetDiagnosisApi.list({ take: 50 }).catch(() => [] as VetCase[]),
+          offlineCases.list(),
+        ]);
+        // 本地离线病例在前，服务端病例在后（去重）
+        const seen = new Set<string>();
+        const merged: VetCase[] = [];
+        for (const c of [...local, ...server]) {
+          if (seen.has(c.id)) continue;
+          seen.add(c.id);
+          merged.push(c);
+        }
+        setCases(merged);
       } catch (e) {
         setError(e instanceof Error ? e.message : '加载失败');
       } finally {

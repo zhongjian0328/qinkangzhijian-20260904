@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { View, ActivityIndicator } from 'react-native';
+import { View, ActivityIndicator, AppState } from 'react-native';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useAuthStore } from '../src/store/auth';
@@ -9,6 +9,16 @@ export default function RootLayout() {
 
   useEffect(() => {
     useAuthStore.getState().hydrate();
+  }, []);
+
+  // App 从后台切回前台时，续期 token + 补回用户信息（防止后台停留后掉线）
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        useAuthStore.getState().refreshSession();
+      }
+    });
+    return () => sub.remove();
   }, []);
 
   if (!isHydrated) {

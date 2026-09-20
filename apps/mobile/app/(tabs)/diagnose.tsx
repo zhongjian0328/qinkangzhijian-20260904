@@ -25,6 +25,7 @@ import type {
   CaseEnvironment,
   CaseEpidemiology,
   EnvironmentAnalysis,
+  VetCase,
 } from '@qinkang/types';
 import { vetDiagnosisApi } from '../../src/api/vet-diagnosis';
 import { assetUrl } from '../../src/api/client';
@@ -39,6 +40,7 @@ import {
   findCategory,
 } from '../../src/diagnosis/tags';
 import { runDiagnosis, buildOfflineReport } from '../../src/diagnosis/rule-engine';
+import { offlineCases, offlineId } from '../../src/store/offline-cases';
 
 const SPECIES = ['鸡', '鸭', '鹅', '鸽', '其他'];
 const FEEDING_MODES = ['笼养', '平养', '散养', '网养'];
@@ -653,22 +655,52 @@ export default function DiagnoseScreen() {
   const saveOffline = async () => {
     const results = runDiagnosis(allSymptoms, allLesions);
     const report = buildOfflineReport(results);
-    const vc = await vetDiagnosisApi.saveOffline({
-      ...buildCasePayload([]),
+
+    // 优先落服务端（在线且已登录时保留到云端历史）
+    if (token) {
+      try {
+        const vc = await vetDiagnosisApi.saveOffline({
+          ...buildCasePayload([]),
+          diagnosisResult: report,
+          confidence: report.confidence,
+        });
+        router.push(`/vet-diagnosis/${vc.id}`);
+        return;
+      } catch {
+        // 服务端不可用 → 落入本地离线存储
+      }
+    }
+
+    // 本地离线保存：无需网络、无需登录
+    const payload = buildCasePayload([]);
+    const local: VetCase = {
+      id: offlineId(),
+      caseNo: `离线-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}`,
+      userId: user?.id ?? 'guest',
+      status: 'offline',
+      species: payload.species ?? '',
+      basicInfo: payload.basicInfo,
+      chiefComplaint: payload.chiefComplaint,
+      clinicalSymptoms: payload.clinicalSymptoms as CaseClinicalSymptoms,
+      necropsyLesions: payload.necropsyLesions as CaseNecropsyLesions,
+      labTests: payload.labTests,
+      immuneHistory: payload.immuneHistory,
+      medicationHistory: payload.medicationHistory,
+      environment: payload.environment,
+      epidemiology: payload.epidemiology,
+      imageUrls: [],
       diagnosisResult: report,
+      diagnosisEngine: 'offline_rule',
       confidence: report.confidence,
-    });
-    router.push(`/vet-diagnosis/${vc.id}`);
+      feedback: null,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    await offlineCases.save(local);
+    router.push(`/vet-diagnosis/${local.id}`);
   };
 
   const submit = async () => {
-    if (!token) {
-      Alert.alert('未登录', '请先登录后再进行 AI 诊断', [
-        { text: '取消', style: 'cancel' },
-        { text: '去登录', onPress: () => router.push('/login') },
-      ]);
-      return;
-    }
     const vErr = validate();
     if (vErr) {
       setError(vErr);
@@ -678,37 +710,38 @@ export default function DiagnoseScreen() {
     setLoading(true);
     setError(null);
     try {
-      // 上传图片（临床 + 剖检 + 各 OCR 识别照片）
-      const ocrPhotos = [
-        ...Object.values(labPhotos).flat(),
-        ...programPhotos,
-        ...drugPhotos,
-      ];
-      const allPhotoUris = [...clinicalPhotos, ...necropsyPhotos];
-      let urls: string[] = [];
-      if (allPhotoUris.length) {
-        const dataUris = await Promise.all(allPhotoUris.map(uriToDataUri));
-        const uploaded = await vetDiagnosisApi.upload(dataUris);
-        urls = uploaded.urls;
-      }
-      // OCR 照片已是 /uploads 相对路径，直接并入
-      urls = [...urls, ...ocrPhotos];
+      // 已登录时尝试在线 AI 深度诊断
+      if (token) {
+        try {
+          // 上传图片（临床 + 剖检 + 各 OCR 识别照片）
+          const ocrPhotos = [
+            ...Object.values(labPhotos).flat(),
+            ...programPhotos,
+            ...drugPhotos,
+          ];
+          const allPhotoUris = [...clinicalPhotos, ...necropsyPhotos];
+          let urls: string[] = [];
+          if (allPhotoUris.length) {
+            const dataUris = await Promise.all(allPhotoUris.map(uriToDataUri));
+            const uploaded = await vetDiagnosisApi.upload(dataUris);
+            urls = uploaded.urls;
+          }
+          // OCR 照片已是 /uploads 相对路径，直接并入
+          urls = [...urls, ...ocrPhotos];
 
-      // 在线 AI 深度诊断
-      let final;
-      try {
-        const created = await vetDiagnosisApi.createCase(buildCasePayload(urls));
-        final = await pollUntilDone(created.id);
-      } catch (e) {
-        await saveOffline();
-        return;
+          const created = await vetDiagnosisApi.createCase(buildCasePayload(urls));
+          const final = await pollUntilDone(created.id);
+          if (final?.status === 'completed') {
+            router.push(`/vet-diagnosis/${final.id}`);
+            return;
+          }
+        } catch {
+          // 在线诊断失败（网络/AI 不可用）→ 落到离线兜底
+        }
       }
 
-      if (final?.status === 'completed') {
-        router.push(`/vet-diagnosis/${final.id}`);
-      } else {
-        await saveOffline();
-      }
+      // 离线规则引擎兜底：无需网络、无需登录
+      await saveOffline();
     } catch (e) {
       setError(e instanceof Error ? e.message : '诊断失败，请重试');
     } finally {

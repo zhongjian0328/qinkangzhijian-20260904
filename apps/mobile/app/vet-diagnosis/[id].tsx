@@ -13,6 +13,7 @@ import { Ionicons } from '@expo/vector-icons';
 import type { VetCase, VetDiagnosisResult } from '@qinkang/types';
 import { vetDiagnosisApi } from '../../src/api/vet-diagnosis';
 import { assetUrl } from '../../src/api/client';
+import { offlineCases } from '../../src/store/offline-cases';
 
 const SEVERITY_META: Record<string, { label: string; color: string }> = {
   low: { label: '低风险', color: '#22C55E' },
@@ -57,20 +58,42 @@ export default function VetDiagnosisDetailScreen() {
     let cancelled = false;
     const load = async () => {
       try {
-        const data = await vetDiagnosisApi.get(id);
+        let data: VetCase | null = null;
+        if (id.startsWith('offline_')) {
+          data = await offlineCases.get(id);
+        } else {
+          try {
+            data = await vetDiagnosisApi.get(id);
+          } catch {
+            // 网络失败时尝试从本地离线存储读取
+            data = await offlineCases.get(id);
+          }
+        }
+
         if (cancelled) return;
+        if (!data) {
+          setError('未找到该诊断记录');
+          if (timerRef.current) clearInterval(timerRef.current);
+          return;
+        }
+
         setVc(data);
         if (data.feedback) {
           setFeedbackState('done');
           setFeedbackValue(data.feedback);
         }
-        if (isTerminal(data.status) && timerRef.current) clearInterval(timerRef.current);
+        if (isTerminal(data.status) && timerRef.current) {
+          clearInterval(timerRef.current);
+          timerRef.current = null;
+        }
       } catch (e) {
         if (!cancelled) setError(e instanceof Error ? e.message : '加载失败');
       }
     };
     load();
-    timerRef.current = setInterval(load, 3000);
+    timerRef.current = setInterval(() => {
+      if (!cancelled) load();
+    }, 3000);
     return () => {
       cancelled = true;
       if (timerRef.current) clearInterval(timerRef.current);
@@ -265,33 +288,35 @@ export default function VetDiagnosisDetailScreen() {
             </TouchableOpacity>
           </View>
 
-          {/* 反馈：点击后显示变化提示并消失 */}
-          {feedbackState === 'done' ? (
-            <View style={styles.feedbackDone}>
-              <Ionicons name="checkmark-circle" size={18} color="#16a34a" />
-              <Text style={styles.feedbackDoneText}>
-                {feedbackValue === 'accurate' ? '感谢反馈：诊断准确' : '感谢反馈：已记录，我们会持续改进'}
-              </Text>
-            </View>
-          ) : (
-            <View style={styles.feedbackRow}>
-              <Text style={styles.feedbackLabel}>诊断是否准确？</Text>
-              <TouchableOpacity
-                style={[styles.feedbackBtn, feedbackState === 'submitting' && styles.feedbackDisabled]}
-                onPress={() => feedback('accurate')}
-                disabled={feedbackState === 'submitting'}
-              >
-                <Text style={styles.feedbackBtnText}>✓ 准确</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.feedbackBtn, feedbackState === 'submitting' && styles.feedbackDisabled]}
-                onPress={() => feedback('inaccurate')}
-                disabled={feedbackState === 'submitting'}
-              >
-                <Text style={styles.feedbackBtnText}>✗ 不准确</Text>
-              </TouchableOpacity>
-            </View>
-          )}
+          {/* 反馈：点击后显示变化提示并消失（离线病例不可提交反馈） */}
+          {vc.status !== 'offline' && vc.diagnosisEngine !== 'offline_rule' ? (
+            feedbackState === 'done' ? (
+              <View style={styles.feedbackDone}>
+                <Ionicons name="checkmark-circle" size={18} color="#16a34a" />
+                <Text style={styles.feedbackDoneText}>
+                  {feedbackValue === 'accurate' ? '感谢反馈：诊断准确' : '感谢反馈：已记录，我们会持续改进'}
+                </Text>
+              </View>
+            ) : (
+              <View style={styles.feedbackRow}>
+                <Text style={styles.feedbackLabel}>诊断是否准确？</Text>
+                <TouchableOpacity
+                  style={[styles.feedbackBtn, feedbackState === 'submitting' && styles.feedbackDisabled]}
+                  onPress={() => feedback('accurate')}
+                  disabled={feedbackState === 'submitting'}
+                >
+                  <Text style={styles.feedbackBtnText}>✓ 准确</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.feedbackBtn, feedbackState === 'submitting' && styles.feedbackDisabled]}
+                  onPress={() => feedback('inaccurate')}
+                  disabled={feedbackState === 'submitting'}
+                >
+                  <Text style={styles.feedbackBtnText}>✗ 不准确</Text>
+                </TouchableOpacity>
+              </View>
+            )
+          ) : null}
 
           {/* 底部：编号 / 状态 / AI引擎 等元信息 */}
           <View style={styles.footerMeta}>

@@ -7,6 +7,18 @@ export function assetUrl(path: string): string {
   return new URL(path, API_BASE_URL).toString();
 }
 
+/** 携带 HTTP 状态码的业务错误（用于区分 401 鉴权失败与网络错误） */
+export class ApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
+type RefreshHandler = () => Promise<string | null>;
+
 interface FetchOptions extends RequestInit {
   params?: Record<string, string>;
   timeoutMs?: number;
@@ -15,6 +27,8 @@ interface FetchOptions extends RequestInit {
 class ApiClient {
   private baseUrl: string;
   private token: string | null = null;
+  private refreshHandler: RefreshHandler | null = null;
+  private refreshPromise: Promise<string | null> | null = null;
 
   constructor(baseUrl: string) {
     this.baseUrl = baseUrl;
@@ -28,6 +42,42 @@ class ApiClient {
     this.token = null;
   }
 
+  /** 注册刷新回调：返回新 token，失败返回 null（由回调自行决定是否清除登录态） */
+  setRefreshHandler(fn: RefreshHandler) {
+    this.refreshHandler = fn;
+  }
+
+  private tryRefresh(): Promise<string | null> {
+    const handler = this.refreshHandler;
+    if (!handler) return Promise.resolve(null);
+    // 单飞：并发多个 401 只触发一次刷新
+    if (!this.refreshPromise) {
+      this.refreshPromise = (async () => {
+        try {
+          const t = await handler();
+          if (t) this.token = t;
+          return t;
+        } catch {
+          return null;
+        } finally {
+          this.refreshPromise = null;
+        }
+      })();
+    }
+    return this.refreshPromise;
+  }
+
+  private normalizeNetworkError(e: unknown): Error {
+    const err = e as any;
+    if (err?.name === 'AbortError') {
+      return new Error('请求超时，请检查网络后重试');
+    }
+    if (err instanceof TypeError || err?.message === 'Network request failed') {
+      return new Error('网络连接失败，请检查网络后重试');
+    }
+    return err instanceof Error ? err : new Error('请求失败');
+  }
+
   private async request<T>(path: string, options: FetchOptions = {}): Promise<T> {
     const { params, timeoutMs = 60000, ...init } = options;
 
@@ -36,38 +86,52 @@ class ApiClient {
       Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, v));
     }
 
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      ...(init.headers as Record<string, string>),
+    // 鉴权类端点不参与 401 自动刷新（避免登录/刷新接口自身递归）
+    const isAuthPath = path.startsWith('/auth/');
+
+    const doFetch = async (): Promise<Response> => {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        ...(init.headers as Record<string, string>),
+      };
+      if (this.token) {
+        headers['Authorization'] = `Bearer ${this.token}`;
+      }
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        return await fetch(url.toString(), { ...init, headers, signal: controller.signal });
+      } finally {
+        clearTimeout(timer);
+      }
     };
 
-    if (this.token) {
-      headers['Authorization'] = `Bearer ${this.token}`;
-    }
-
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-
+    let response: Response;
     try {
-      const response = await fetch(url.toString(), { ...init, headers, signal: controller.signal });
-
-      if (!response.ok) {
-        const error = await response.json().catch(() => ({ message: '请求失败' }));
-        throw new Error(error.message ?? '请求失败');
-      }
-
-      return response.json();
+      response = await doFetch();
     } catch (e) {
-      if ((e as any)?.name === 'AbortError') {
-        throw new Error('请求超时，请检查网络后重试');
-      }
-      if (e instanceof TypeError || (e as any)?.message === 'Network request failed') {
-        throw new Error('网络连接失败，请检查网络后重试');
-      }
-      throw e;
-    } finally {
-      clearTimeout(timer);
+      throw this.normalizeNetworkError(e);
     }
+
+    // 401 自动刷新并重试一次（token 过期场景，避免后台停留后掉线）
+    if (response.status === 401 && !isAuthPath && this.refreshHandler) {
+      const newToken = await this.tryRefresh();
+      if (newToken) {
+        try {
+          response = await doFetch();
+        } catch (e) {
+          throw this.normalizeNetworkError(e);
+        }
+      }
+    }
+
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({ message: '请求失败' }));
+      throw new ApiError(error.message ?? '请求失败', response.status);
+    }
+
+    return response.json();
   }
 
   get<T>(path: string, options?: FetchOptions) {

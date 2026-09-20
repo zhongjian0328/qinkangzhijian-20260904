@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import * as SecureStore from 'expo-secure-store';
 import { authApi } from '../api/auth';
 import { User, MainRole, SubRole } from '@qinkang/types';
-import { api } from '../api/client';
+import { api, ApiError } from '../api/client';
 
 interface AuthState {
   user: User | null;
@@ -21,12 +21,13 @@ interface AuthState {
   enterExperience: (role: MainRole, subRole: SubRole) => void;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
+  refreshSession: () => Promise<void>;
 }
 
 const TOKEN_KEY = 'auth_token';
 const REFRESH_TOKEN_KEY = 'refresh_token';
 
-export const useAuthStore = create<AuthState>((set) => ({
+export const useAuthStore = create<AuthState>((set, get) => ({
   user: null,
   token: null,
   isLoading: false,
@@ -43,15 +44,13 @@ export const useAuthStore = create<AuthState>((set) => ({
       api.setToken(token);
       set({ token, isHydrated: true });
 
+      // 后台校验用户信息：失败不清 token（瞬时网络抖动不应导致掉线）。
+      // 若为 401，客户端会自动触发刷新；网络错误则保留登录态以支持离线使用。
       try {
         const user = await authApi.getMe();
         set({ user });
       } catch {
-        // 本地 token 失效，清掉
-        await SecureStore.deleteItemAsync(TOKEN_KEY);
-        await SecureStore.deleteItemAsync(REFRESH_TOKEN_KEY);
-        api.clearToken();
-        set({ token: null, user: null });
+        // ignore —— 保持 token，user 后续可通过 refreshSession 补回
       }
     } catch {
       set({ isHydrated: true });
@@ -117,9 +116,54 @@ export const useAuthStore = create<AuthState>((set) => ({
       const user = await authApi.getMe();
       set({ user });
     } catch {
-      // Token expired, clear auth state
-      api.clearToken();
-      set({ user: null, token: null });
+      // Token expired: try refresh before giving up
+      const refreshed = await tryRefreshAccessToken();
+      if (!refreshed) {
+        api.clearToken();
+        set({ user: null, token: null });
+      }
+    }
+  },
+
+  // App 从后台切回前台时调用：续期 token + 补回用户信息
+  refreshSession: async () => {
+    const token = get().token;
+    if (!token) return;
+    await tryRefreshAccessToken();
+    try {
+      const user = await authApi.getMe();
+      set({ user });
+    } catch {
+      // 保持现状（离线时 token 仍在，user 可为 null）
     }
   },
 }));
+
+// —— 刷新逻辑：成功返回新 token；刷新令牌无效(401)则清除登录态；网络错误则保留 ——
+async function tryRefreshAccessToken(): Promise<string | null> {
+  try {
+    const rt = await SecureStore.getItemAsync(REFRESH_TOKEN_KEY);
+    if (!rt) return null;
+    const res = await authApi.refreshToken(rt);
+    await SecureStore.setItemAsync(TOKEN_KEY, res.token);
+    api.setToken(res.token);
+    useAuthStore.setState({
+      token: res.token,
+      user: res.user ?? useAuthStore.getState().user,
+    });
+    return res.token;
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 401) {
+      // 刷新令牌已失效，清除登录态
+      await SecureStore.deleteItemAsync(TOKEN_KEY);
+      await SecureStore.deleteItemAsync(REFRESH_TOKEN_KEY);
+      api.clearToken();
+      useAuthStore.setState({ token: null, user: null });
+    }
+    // 网络错误：保留登录态（离线可用），返回 null 表示本次未续期
+    return null;
+  }
+}
+
+// 注册到客户端：遇到 401 时自动刷新并重试一次
+api.setRefreshHandler(tryRefreshAccessToken);

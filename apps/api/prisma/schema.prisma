@@ -53,6 +53,7 @@ model User {
   courseProgresses  CourseProgress[] @relation("StudentProgress")
   examPapers        ExamPaper[]      @relation("TeacherPapers")
   vetCases          VetCase[]
+  followUpTasks     FollowUpTask[]
 
   @@map("users")
 }
@@ -282,6 +283,33 @@ model FollowUp {
 
   @@index([planId, createdAt])
   @@map("follow_ups")
+}
+
+enum FollowUpTaskStatus {
+  pending
+  completed
+}
+
+// V5.0 回访中心：独立回访任务（多源挂载，区别于旧 PreventionPlan.FollowUp）
+model FollowUpTask {
+  id          String   @id @default(uuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sourceType  String   // vet_case / diagnosis / consult
+  sourceId    String
+  disease     String?  // 疾病快照（列表展示用）
+  dayOffset   Int      // 计划第几日回访（1/3/7）
+  scheduledAt DateTime // 计划回访时间
+  status      FollowUpTaskStatus @default(pending)
+  record      Json?    // 结构化回访记录（flockCondition/deathCount/feedIntake/waterIntake/mentalStatus/symptomChange/medicationCompliance/notes/photos）
+  assessment  Json?    // AI 转归评估（outcome/riskLevel/summary/adjustTreatment/suggestions/needVet）
+  completedAt DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([userId, status, scheduledAt])
+  @@index([sourceType, sourceId])
+  @@map("follow_up_tasks")
 }
 
 model Immunization {

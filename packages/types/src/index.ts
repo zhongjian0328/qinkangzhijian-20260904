@@ -22,3 +22,4 @@ export * from './epidemiology';
 export * from './course';
 export * from './exam-paper';
 export * from './vet-diagnosis';
+export * from './followup';

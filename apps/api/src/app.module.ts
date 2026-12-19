@@ -29,6 +29,7 @@ import { CourseModule } from './modules/course/course.module';
 import { ExamPaperModule } from './modules/exam-paper/exam-paper.module';
 import { ExportModule } from './modules/export/export.module';
 import { VetDiagnosisModule } from './modules/vet-diagnosis/vet-diagnosis.module';
+import { FollowupModule } from './modules/followup/followup.module';
 
 @Module({
   imports: [
@@ -65,6 +66,7 @@ import { VetDiagnosisModule } from './modules/vet-diagnosis/vet-diagnosis.module
     ExamPaperModule,
     ExportModule,
     VetDiagnosisModule,
+    FollowupModule,
   ],
 })
 export class AppModule {}

@@ -13,6 +13,7 @@ import { Diagnosis, VetCase, ConsultSession } from '@qinkang/types';
 import { diagnosisApi } from '../../src/api/diagnosis';
 import { vetDiagnosisApi } from '../../src/api/vet-diagnosis';
 import { consultApi } from '../../src/api/consult';
+import { followupApi } from '../../src/api/followup';
 import { assetUrl } from '../../src/api/client';
 import { useAuthStore } from '../../src/store/auth';
 
@@ -67,15 +68,18 @@ export default function HomeScreen() {
   const user = useAuthStore((s) => s.user);
   const [recent, setRecent] = useState<RecentItem[]>([]);
   const [loading, setLoading] = useState(false);
+  const [pendingFollowups, setPendingFollowups] = useState(0);
 
   const loadRecent = useCallback(async () => {
     setLoading(true);
     try {
-      const [diags, vetCases, sessions] = await Promise.all([
+      const [diags, vetCases, sessions, followupCount] = await Promise.all([
         diagnosisApi.list({ take: 10 }).catch(() => [] as Diagnosis[]),
         vetDiagnosisApi.list({ take: 10 }).catch(() => [] as VetCase[]),
         consultApi.list().catch(() => [] as ConsultSession[]),
+        followupApi.pendingCount().catch(() => ({ count: 0 })),
       ]);
+      setPendingFollowups(followupCount.count);
 
       const items: RecentItem[] = [];
 
@@ -177,6 +181,17 @@ export default function HomeScreen() {
         </View>
       ) : null}
 
+      {pendingFollowups > 0 ? (
+        <TouchableOpacity style={styles.followupReminder} onPress={() => router.push('/followup')}>
+          <Text style={styles.followupReminderIcon}>📋</Text>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.followupReminderTitle}>有 {pendingFollowups} 个待回访任务</Text>
+            <Text style={styles.followupReminderDesc}>诊疗后第 1/3/7 日回访，跟踪病情转归</Text>
+          </View>
+          <Text style={styles.followupReminderArrow}>›</Text>
+        </TouchableOpacity>
+      ) : null}
+
       <View style={styles.section}>
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>最近诊断</Text>
@@ -239,6 +254,22 @@ const styles = StyleSheet.create({
   secondaryActionTitle: { color: '#111' },
   secondaryActionDesc: { color: '#666' },
   section: { padding: 16 },
+  followupReminder: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFBEB',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#F59E0B',
+    padding: 14,
+    marginHorizontal: 16,
+    marginTop: 4,
+    gap: 10,
+  },
+  followupReminderIcon: { fontSize: 22 },
+  followupReminderTitle: { fontSize: 14, fontWeight: 'bold', color: '#92400E' },
+  followupReminderDesc: { fontSize: 12, color: '#B45309', marginTop: 2 },
+  followupReminderArrow: { fontSize: 22, color: '#F59E0B', fontWeight: 'bold' },
   sectionHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',

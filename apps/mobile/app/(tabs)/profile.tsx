@@ -125,6 +125,11 @@ export default function ProfileScreen() {
         <Text style={styles.entryArrow}>›</Text>
       </TouchableOpacity>
 
+      <TouchableOpacity style={styles.entryButton} onPress={() => router.push('/followup')}>
+        <Text style={styles.entryText}>回访中心</Text>
+        <Text style={styles.entryArrow}>›</Text>
+      </TouchableOpacity>
+
       <TouchableOpacity style={styles.entryButton} onPress={() => router.push('/intern')}>
         <Text style={styles.entryText}>实习日志</Text>
         <Text style={styles.entryArrow}>›</Text>
@@ -144,7 +149,7 @@ export default function ProfileScreen() {
         <Text style={styles.logoutText}>退出登录</Text>
       </TouchableOpacity>
 
-      <Text style={styles.version}>禽康智检 v{Constants.expoConfig?.version ?? '4.9.0'}</Text>
+      <Text style={styles.version}>禽康智检 v{Constants.expoConfig?.version ?? '5.0.0'}</Text>
     </ScrollView>
   );
 }

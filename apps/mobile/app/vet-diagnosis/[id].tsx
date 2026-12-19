@@ -12,6 +12,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import type { VetCase, VetDiagnosisResult } from '@qinkang/types';
 import { vetDiagnosisApi } from '../../src/api/vet-diagnosis';
+import { followupApi } from '../../src/api/followup';
 import { assetUrl } from '../../src/api/client';
 import { offlineCases } from '../../src/store/offline-cases';
 
@@ -320,6 +321,19 @@ export default function VetDiagnosisDetailScreen() {
               <Ionicons name="people" size={18} color="#22C55E" />
               <Text style={styles.actionBtnGhostText}>转人工兽医</Text>
             </TouchableOpacity>
+            {vc.status === 'completed' ? (
+              <TouchableOpacity
+                style={styles.actionBtnGhost}
+                onPress={async () => {
+                  // 幂等：老病例可能尚未生成回访任务，先确保生成再进回访中心
+                  await followupApi.generate('vet_case', vc.id).catch(() => {});
+                  router.push('/followup');
+                }}
+              >
+                <Ionicons name="clipboard" size={18} color="#22C55E" />
+                <Text style={styles.actionBtnGhostText}>回访跟踪</Text>
+              </TouchableOpacity>
+            ) : null}
           </View>
 
           {/* 反馈：点击后显示变化提示并消失（离线病例不可提交反馈） */}

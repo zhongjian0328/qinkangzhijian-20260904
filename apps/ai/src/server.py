@@ -151,6 +151,23 @@ class DataAnalysisResult(BaseModel):
     suggested_tests: list[str] = []      # 建议实验室检测项
 
 
+class FollowupAssessRequest(BaseModel):
+    """回访转归评估：原诊断结论 + 结构化回访记录 → 病情转归研判与处置建议"""
+    disease: str = ""
+    day_offset: int = 3                 # 第几日回访（1/3/7）
+    diagnosis: Optional[dict] = None    # 原诊断结论（vet/diagnosis/consult 任一结构）
+    record: dict = {}                   # 结构化回访记录（flockCondition/deathCount/feedIntake/...）
+
+
+class FollowupAssessResult(BaseModel):
+    outcome: str                        # 转归结论（痊愈/好转/稳定/加重/反复）
+    risk_level: str = "medium"          # low/medium/high/critical
+    summary: str
+    adjust_treatment: bool = False      # 是否建议调整治疗方案
+    suggestions: list[str] = []
+    need_vet: bool = False              # 是否建议线下执业兽医介入
+
+
 @app.get("/health")
 async def health_check():
     return {
@@ -972,6 +989,95 @@ async def data_analysis(request: DataAnalysisRequest):
         raise HTTPException(status_code=502, detail=f"AI返回结果解析失败: {e}")
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"数据分析失败: {e}")
+
+
+@app.post("/followup/assess", response_model=FollowupAssessResult)
+async def followup_assess(request: FollowupAssessRequest):
+    """回访转归评估：根据原诊断结论与结构化回访记录，研判病情转归并给出处置建议。"""
+    record = request.record or {}
+    if not record:
+        raise HTTPException(status_code=400, detail="缺少回访记录")
+
+    diagnosis = request.diagnosis or {}
+    diag_disease = request.disease or diagnosis.get("disease") or diagnosis.get("diagnosis") or "未知疾病"
+    treatment = diagnosis.get("treatment") or {}
+
+    record_lines = [
+        f"- 鸡群整体状况：{record.get('flockCondition') or '未填写'}",
+        f"- 回访期间死亡数：{record.get('deathCount') if record.get('deathCount') is not None else '未填写'} 羽",
+        f"- 采食：{record.get('feedIntake') or '未填写'}；饮水：{record.get('waterIntake') or '未填写'}",
+        f"- 精神状态：{record.get('mentalStatus') or '未填写'}",
+        f"- 用药执行：{record.get('medicationCompliance') or '未填写'}",
+    ]
+    if record.get("symptomChange"):
+        record_lines.append(f"- 症状变化：{record['symptomChange']}")
+    if record.get("notes"):
+        record_lines.append(f"- 备注：{record['notes']}")
+    record_text = "\n".join(record_lines)
+
+    treatment_text = ""
+    if treatment:
+        treatment_text = "\n【原治疗方案】\n" + json.dumps(treatment, ensure_ascii=False)
+
+    prompt = f"""你是一位经验丰富的禽病临床兽医专家，正在进行诊疗后的第 {request.day_offset} 日回访。请根据原诊断结论与养殖户反馈的回访记录，研判病情转归并给出处置建议。
+
+【原诊断】{diag_disease}{treatment_text}
+
+【第 {request.day_offset} 日回访记录】
+{record_text}
+
+要求：
+- 综合判断病情转归（痊愈/好转/稳定/加重/反复），outcome 用其中一个词。
+- 若鸡群加重、死亡数仍高、用药未执行或症状恶化，risk_level 应为 high 或 critical，need_vet 设为 true，adjust_treatment 设为 true。
+- 若明显好转或痊愈，risk_level 为 low，给出巩固与预防建议。
+- 不要编造记录中未提供的信息；记录缺失的项目不要作为判断依据。
+- suggestions 给出 3-5 条具体可执行的处置/护理建议。
+
+请严格按以下 JSON 格式返回，仅返回 JSON，不要其他内容：
+{{
+  "outcome": "痊愈/好转/稳定/加重/反复",
+  "risk_level": "low/medium/high/critical",
+  "summary": "转归研判（2-4句话，说明依据与当前主要风险）",
+  "adjust_treatment": true/false,
+  "suggestions": ["建议1", "建议2"],
+  "need_vet": true/false
+}}"""
+
+    try:
+        async with httpx.AsyncClient(timeout=DOUBAO_TIMEOUT) as client:
+            response = await client.post(
+                DOUBAO_API_URL,
+                headers={
+                    "Authorization": f"Bearer {DOUBAO_API_KEY}",
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "model": DOUBAO_MODEL,
+                    "thinking": {"type": "disabled"},
+                    "input": [{"role": "user", "content": [{"type": "input_text", "text": prompt}]}],
+                },
+            )
+            response.raise_for_status()
+            data = response.json()
+
+        text = _extract_text(data)
+        if not text:
+            raise HTTPException(status_code=502, detail="AI服务未返回有效文本")
+
+        result = _parse_json(text)
+        result.setdefault("outcome", "稳定")
+        result.setdefault("risk_level", "medium")
+        result.setdefault("adjust_treatment", False)
+        result.setdefault("suggestions", [])
+        result.setdefault("need_vet", False)
+        return FollowupAssessResult(**result)
+
+    except httpx.HTTPError as e:
+        raise HTTPException(status_code=502, detail=f"AI服务调用失败[{type(e).__name__}]: {e}")
+    except (json.JSONDecodeError, KeyError, TypeError) as e:
+        raise HTTPException(status_code=502, detail=f"AI返回结果解析失败: {e}")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"回访评估失败: {e}")
 
 
 @app.post("/prevention/generate", response_model=PreventionPlanResult)

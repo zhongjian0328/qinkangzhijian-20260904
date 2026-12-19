@@ -9,6 +9,7 @@ import { join, basename } from 'path';
 import { PrismaService } from '../../common/prisma.service';
 import { UPLOAD_DIR } from '../../common/upload.config';
 import { VetDiagnosisResult } from '@qinkang/types';
+import { FollowupService } from '../followup/followup.service';
 
 // AI 服务返回的原始结构（Python 端为 snake_case）
 interface RawVetResult {
@@ -49,7 +50,10 @@ function mimeFromUrl(url: string): string {
 export class VetDiagnosisService {
   private readonly logger = new Logger(VetDiagnosisService.name);
 
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private followupService: FollowupService,
+  ) {}
 
   private aiUrl() {
     return process.env.AI_SERVICE_URL ?? 'http://localhost:5000';
@@ -172,6 +176,11 @@ export class VetDiagnosisService {
         confidence: result.confidence,
       },
     });
+
+    // 诊断完成后自动建第 1/3/7 日回访任务（幂等，失败不影响诊断）
+    this.followupService
+      .createTasksForVetCase(vc.userId, caseId)
+      .catch((err) => this.logger.error(`自动建回访任务失败 #${caseId}: ${err.message}`));
   }
 
   private mapResult(raw: RawVetResult): VetDiagnosisResult {

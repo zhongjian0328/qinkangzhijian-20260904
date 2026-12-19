@@ -25,6 +25,7 @@ import type {
   CaseMedicationHistory,
   CaseEnvironment,
   CaseEpidemiology,
+  CaseDataAnalysis,
   EnvironmentAnalysis,
   VetCase,
 } from '@qinkang/types';
@@ -146,6 +147,7 @@ const STEPS = [
   '环境检测',
   '流行病学调查',
   '临床症状检查',
+  '数据分析',
   '剖检信息',
   '实验室检测结果',
 ];
@@ -532,7 +534,7 @@ function WaitingView() {
     <View style={styles.waitWrap}>
       <ActivityIndicator size="large" color="#22C55E" />
       <Text style={styles.waitTitle}>AI 正在深度分析病例…</Text>
-      <Text style={styles.waitSub}>综合 8 大维度信息进行鉴别诊断，预计 15–30 秒，请稍候</Text>
+      <Text style={styles.waitSub}>综合 9 大维度信息进行鉴别诊断，预计 15–30 秒，请稍候</Text>
       <View style={styles.tipCard}>
         <Ionicons name="bulb-outline" size={16} color="#F59E0B" />
         <Text style={styles.tipText}>{WAIT_TIPS[tipIndex]}</Text>
@@ -594,6 +596,8 @@ export default function DiagnoseScreen() {
     introductionHistory: '无引种', vaccineSource: '正规厂家', flockSource: '自繁自养', mixedFarming: '单一种类',
     wildBirdContact: '无', similarFarms: '无', deadBirdDisposal: '无害化处理',
   });
+  const [dataAnalysis, setDataAnalysis] = useState<CaseDataAnalysis | null>(null);
+  const [dataAnalyzing, setDataAnalyzing] = useState(false);
 
   const toggleTag = (
     setter: React.Dispatch<React.SetStateAction<Record<string, string[]>>>,
@@ -665,6 +669,7 @@ export default function DiagnoseScreen() {
       medicationHistory,
       environment,
       epidemiology,
+      dataAnalysis: dataAnalysis ?? undefined,
       imageUrls,
       role: user?.role,
       subRole: user?.subRole ?? undefined,
@@ -716,6 +721,7 @@ export default function DiagnoseScreen() {
       medicationHistory: payload.medicationHistory,
       environment: payload.environment,
       epidemiology: payload.epidemiology,
+      dataAnalysis: payload.dataAnalysis ?? null,
       imageUrls: [],
       diagnosisResult: report,
       diagnosisEngine: 'offline_rule',
@@ -797,8 +803,47 @@ export default function DiagnoseScreen() {
     }
   };
 
+  const runDataAnalysis = async () => {
+    if (!token) {
+      Alert.alert('未登录', '请先登录后再使用 AI 数据分析', [
+        { text: '取消', style: 'cancel' },
+        { text: '去登录', onPress: () => router.push('/login') },
+      ]);
+      return;
+    }
+    setDataAnalyzing(true);
+    setDataAnalysis(null);
+    try {
+      const result = await vetDiagnosisApi.dataAnalysis(
+        {
+          basicInfo,
+          chiefComplaint,
+          clinicalSymptoms: { ...clinicalSymptoms, note: clinicalNote },
+          epidemiology,
+          environment,
+          immuneHistory,
+          medicationHistory,
+        },
+        basicInfo.species,
+      );
+      setDataAnalysis(result);
+    } catch (e) {
+      Alert.alert('分析失败', e instanceof Error ? e.message : '请稍后重试');
+    } finally {
+      setDataAnalyzing(false);
+    }
+  };
+
   const morbidity = basicInfo.stock > 0 ? (basicInfo.sickCount / basicInfo.stock) * 100 : null;
   const mortality = basicInfo.stock > 0 ? (basicInfo.deathCount / basicInfo.stock) * 100 : null;
+  const caseFatality = basicInfo.sickCount > 0 ? (basicInfo.deathCount / basicInfo.sickCount) * 100 : null;
+
+  const RISK_META: Record<string, { label: string; color: string }> = {
+    low: { label: '低风险', color: '#22C55E' },
+    medium: { label: '中风险', color: '#F59E0B' },
+    high: { label: '高风险', color: '#F97316' },
+    critical: { label: '危重', color: '#EF4444' },
+  };
 
   const renderStep = () => {
     switch (step) {
@@ -982,11 +1027,173 @@ export default function DiagnoseScreen() {
         );
       }
       case 6: {
+        // —— 数据看板：本地汇总 1–6 步已采集数据（零输入，离线可用）——
+        const dash: { label: string; value: string; danger?: boolean }[] = [];
+        if (morbidity !== null) dash.push({ label: '发病率', value: `${morbidity.toFixed(1)}%` });
+        if (mortality !== null) dash.push({ label: '死亡率', value: `${mortality.toFixed(1)}%` });
+        if (caseFatality !== null) dash.push({ label: '病死率', value: `${caseFatality.toFixed(1)}%` });
+        dash.push({ label: '发病数', value: `${basicInfo.sickCount} 羽` });
+        dash.push({ label: '死亡数', value: `${basicInfo.deathCount} 羽` });
+        if (basicInfo.sickCount >= basicInfo.deathCount && basicInfo.sickCount > 0) {
+          dash.push({ label: '存活发病', value: `${basicInfo.sickCount - basicInfo.deathCount} 羽` });
+        }
+
+        const immuneBits: { label: string; value: string; danger?: boolean }[] = [];
+        if (immuneHistory.lastVaccine) immuneBits.push({ label: '最近免疫', value: immuneHistory.lastVaccine });
+        if (immuneHistory.postVaccineReaction) {
+          immuneBits.push({ label: '免疫后反应', value: immuneHistory.postVaccineReaction, danger: immuneHistory.postVaccineReaction === '应激' || immuneHistory.postVaccineReaction === '发病' || immuneHistory.postVaccineReaction === '死亡' });
+        }
+        if (immuneHistory.antibodyTest) {
+          immuneBits.push({ label: '抗体检测', value: immuneHistory.antibodyTest, danger: immuneHistory.antibodyTest === '抗体不合格' || immuneHistory.antibodyTest === '抗体偏低' || immuneHistory.antibodyTest === '需补免' });
+        }
+        if (immuneHistory.vaccineFailureHistory) {
+          immuneBits.push({ label: '免疫失败史', value: immuneHistory.vaccineFailureHistory, danger: immuneHistory.vaccineFailureHistory !== '无免疫失败史' });
+        }
+
+        const envBits: { label: string; value: string; danger?: boolean }[] = [];
+        const ammoniaNum = parseFloat(environment.ammonia);
+        if (environment.ammonia) envBits.push({ label: '氨气', value: `${environment.ammonia} ppm`, danger: !isNaN(ammoniaNum) && ammoniaNum >= 20 });
+        if (environment.temperature) envBits.push({ label: '温度', value: `${environment.temperature} ℃` });
+        if (environment.humidity) envBits.push({ label: '湿度', value: `${environment.humidity} %` });
+        if (environment.waterPh) {
+          const ph = parseFloat(environment.waterPh);
+          envBits.push({ label: '水质pH', value: environment.waterPh, danger: !isNaN(ph) && (ph < 6.5 || ph > 8.5) });
+        }
+        const bacteriaNum = parseFloat(environment.waterBacteria);
+        if (environment.waterBacteria) envBits.push({ label: '水样菌落数', value: `${environment.waterBacteria} CFU/ml`, danger: !isNaN(bacteriaNum) && bacteriaNum >= 1000 });
+        if (environment.feedSensory) envBits.push({ label: '饲料感官', value: environment.feedSensory, danger: environment.feedSensory !== '未见异常' });
+        const eColiNum = parseFloat(environment.eColi);
+        if (environment.eColi) envBits.push({ label: '大肠杆菌', value: `${environment.eColi} CFU/ml`, danger: !isNaN(eColiNum) && eColiNum > 0 });
+        if (environment.biosecurity) envBits.push({ label: '生物安全', value: environment.biosecurity, danger: environment.biosecurity === '较差' });
+
+        const epiBits: { label: string; value: string; danger?: boolean }[] = [];
+        if (epidemiology.introductionHistory) epiBits.push({ label: '引种史', value: epidemiology.introductionHistory, danger: epidemiology.introductionHistory !== '无引种' });
+        if (epidemiology.wildBirdContact) epiBits.push({ label: '野鸟接触', value: epidemiology.wildBirdContact, danger: epidemiology.wildBirdContact !== '无' });
+        if (epidemiology.similarFarms) epiBits.push({ label: '周边同类场', value: epidemiology.similarFarms, danger: epidemiology.similarFarms === '周边有疫情' });
+        if (epidemiology.deadBirdDisposal) epiBits.push({ label: '病死鸡处理', value: epidemiology.deadBirdDisposal, danger: epidemiology.deadBirdDisposal === '随意丢弃' });
+
+        const symptomCategoriesHit = SPECIFIC_SYMPTOM_KEYS.filter((k) => (clinicalSymptoms[k] ?? []).length > 0).length;
+        const generalCount = (clinicalSymptoms[GENERAL_SYMPTOM_KEY] ?? []).length;
+        const riskMeta = dataAnalysis && dataAnalysis.riskLevel ? RISK_META[dataAnalysis.riskLevel] : null;
+
+        const renderDashRow = (item: { label: string; value: string; danger?: boolean }) => (
+          <View key={item.label} style={styles.dashRow}>
+            <Text style={styles.dashLabel}>{item.label}</Text>
+            <Text style={[styles.dashValue, item.danger && styles.dashValueDanger]}>{item.value}</Text>
+          </View>
+        );
+
+        return (
+          <View>
+            <Text style={styles.stepTitle}>第 7 步 · 数据分析（AI 预分析）</Text>
+            <Text style={styles.dashHint}>已自动汇总前面各步数据。可在剖检前一键 AI 预分析，获取疑似病种与剖检重点。</Text>
+
+            <View style={styles.dashCard}>
+              <Text style={styles.dashCardTitle}>关键指标</Text>
+              {dash.map(renderDashRow)}
+            </View>
+
+            {immuneBits.length ? (
+              <View style={styles.dashCard}>
+                <Text style={styles.dashCardTitle}>免疫状况</Text>
+                {immuneBits.map(renderDashRow)}
+              </View>
+            ) : null}
+
+            {envBits.length ? (
+              <View style={styles.dashCard}>
+                <Text style={styles.dashCardTitle}>环境检测</Text>
+                {envBits.map(renderDashRow)}
+              </View>
+            ) : null}
+
+            {epiBits.length ? (
+              <View style={styles.dashCard}>
+                <Text style={styles.dashCardTitle}>流行病学</Text>
+                {epiBits.map(renderDashRow)}
+              </View>
+            ) : null}
+
+            <View style={styles.dashCard}>
+              <Text style={styles.dashCardTitle}>症状概况</Text>
+              <View style={styles.dashRow}>
+                <Text style={styles.dashLabel}>一般状态</Text>
+                <Text style={styles.dashValue}>{generalCount} 项阳性</Text>
+              </View>
+              <View style={styles.dashRow}>
+                <Text style={styles.dashLabel}>具体症状分类</Text>
+                <Text style={styles.dashValue}>{symptomCategoriesHit} / {SPECIFIC_SYMPTOM_KEYS.length} 类阳性</Text>
+              </View>
+            </View>
+
+            <TouchableOpacity
+              style={[styles.envAnalyzeBtn, dataAnalyzing && styles.envAnalyzeBtnDisabled]}
+              onPress={runDataAnalysis}
+              disabled={dataAnalyzing}
+            >
+              {dataAnalyzing ? (
+                <ActivityIndicator size="small" color="#fff" />
+              ) : (
+                <Ionicons name="analytics-outline" size={16} color="#fff" />
+              )}
+              <Text style={styles.envAnalyzeBtnText}>
+                {dataAnalyzing ? 'AI 分析中…' : 'AI 数据分析'}
+              </Text>
+            </TouchableOpacity>
+
+            {dataAnalysis ? (
+              <View style={styles.envAnalysisCard}>
+                <View style={styles.daHeaderRow}>
+                  <Text style={styles.envAnalysisLabel}>数据侧研判</Text>
+                  {riskMeta ? (
+                    <View style={[styles.daRiskBadge, { backgroundColor: riskMeta.color }]}>
+                      <Text style={styles.daRiskBadgeText}>{riskMeta.label}</Text>
+                    </View>
+                  ) : null}
+                </View>
+                <Text style={styles.envAnalysisSummary}>{dataAnalysis.summary}</Text>
+
+                {dataAnalysis.suspectedDiseases?.length ? (
+                  <View style={styles.envAnalysisSection}>
+                    <Text style={styles.envAnalysisLabel}>🔍 初步疑似病种</Text>
+                    {dataAnalysis.suspectedDiseases.map((s, i) => (
+                      <View key={i} style={styles.daSuspectedRow}>
+                        <Text style={styles.daSuspectedName}>{i + 1}. {s.disease}</Text>
+                        {s.likelihood ? <Text style={styles.daSuspectedLike}>可能性：{s.likelihood}</Text> : null}
+                        {s.basis ? <Text style={styles.daSuspectedBasis}>{s.basis}</Text> : null}
+                      </View>
+                    ))}
+                  </View>
+                ) : null}
+
+                {dataAnalysis.necropsyFocus?.length ? (
+                  <View style={styles.envAnalysisSection}>
+                    <Text style={styles.envAnalysisLabel}>🔪 剖检重点</Text>
+                    {dataAnalysis.necropsyFocus.map((r, i) => (
+                      <Text key={i} style={styles.envAnalysisItem}>• {r}</Text>
+                    ))}
+                  </View>
+                ) : null}
+
+                {dataAnalysis.suggestedTests?.length ? (
+                  <View style={styles.envAnalysisSection}>
+                    <Text style={styles.envAnalysisLabel}>🧪 建议检测</Text>
+                    {dataAnalysis.suggestedTests.map((s, i) => (
+                      <Text key={i} style={styles.envAnalysisItem}>• {s}</Text>
+                    ))}
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
+          </View>
+        );
+      }
+      case 7: {
         const appearanceCat = findCategory(LESION_CATEGORIES, APPEARANCE_LESION_KEY);
         const systemCats = SYSTEM_LESION_KEYS.map((k) => findCategory(LESION_CATEGORIES, k)!);
         return (
           <View>
-            <Text style={styles.stepTitle}>第 7 步 · 剖检信息（可选，强烈建议）</Text>
+            <Text style={styles.stepTitle}>第 8 步 · 剖检信息（可选，强烈建议）</Text>
             {appearanceCat ? (
               <AlwaysOpenChips
                 label={appearanceCat.label}
@@ -1045,10 +1252,10 @@ export default function DiagnoseScreen() {
           </View>
         );
       }
-      case 7:
+      case 8:
         return (
           <View>
-            <Text style={styles.stepTitle}>第 8 步 · 实验室检测结果（可选，可拍照识别）</Text>
+            <Text style={styles.stepTitle}>第 9 步 · 实验室检测结果（可选，可拍照识别）</Text>
             {([
               ['serology', '血清学检测（如 HI 抗体滴度）'],
               ['pathogen', '病原学检测（如 PCR/病毒分离）'],
@@ -1290,7 +1497,7 @@ export default function DiagnoseScreen() {
             <Text style={styles.libraryLink}>{isFarmer ? '诊断历史' : '病例库'}</Text>
           </TouchableOpacity>
         </View>
-        <Text style={styles.subtitle}>结构化 8 维信息采集 · 豆包深度诊断 · 离线兜底</Text>
+        <Text style={styles.subtitle}>结构化 9 维信息采集 · 豆包深度诊断 · 离线兜底</Text>
       </View>
 
       {loading ? (
@@ -1474,6 +1681,27 @@ const styles = StyleSheet.create({
   envAnalysisSection: { marginTop: 10 },
   envAnalysisLabel: { fontSize: 13, color: '#166534', fontWeight: 'bold', marginBottom: 4 },
   envAnalysisItem: { fontSize: 13, color: '#374151', lineHeight: 20, marginBottom: 2 },
+  dashHint: { fontSize: 13, color: '#6b7280', lineHeight: 19, marginBottom: 12 },
+  dashCard: {
+    marginTop: 12,
+    padding: 14,
+    borderRadius: 12,
+    backgroundColor: '#f9fafb',
+    borderWidth: 1,
+    borderColor: '#eef0f2',
+  },
+  dashCardTitle: { fontSize: 14, fontWeight: 'bold', color: '#111', marginBottom: 8 },
+  dashRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 4 },
+  dashLabel: { fontSize: 13, color: '#6b7280' },
+  dashValue: { fontSize: 13, color: '#111', fontWeight: '600' },
+  dashValueDanger: { color: '#EF4444' },
+  daHeaderRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 },
+  daRiskBadge: { paddingHorizontal: 10, paddingVertical: 3, borderRadius: 10 },
+  daRiskBadgeText: { color: '#fff', fontSize: 12, fontWeight: 'bold' },
+  daSuspectedRow: { marginBottom: 8 },
+  daSuspectedName: { fontSize: 13, color: '#111', fontWeight: '600' },
+  daSuspectedLike: { fontSize: 12, color: '#F59E0B', marginTop: 2 },
+  daSuspectedBasis: { fontSize: 12, color: '#374151', lineHeight: 18, marginTop: 2 },
   waitWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 40 },
   waitTitle: { fontSize: 18, fontWeight: 'bold', color: '#111', marginTop: 20 },
   waitSub: { fontSize: 14, color: '#6b7280', textAlign: 'center', marginTop: 10, lineHeight: 20 },

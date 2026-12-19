@@ -1,6 +1,6 @@
 {
   "name": "ai-service",
-  "version": "4.8.1",
+  "version": "4.9.0",
   "private": true,
   "scripts": {
     "dev": "python src/server.py",

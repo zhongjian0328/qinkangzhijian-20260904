@@ -1,5 +1,5 @@
 import { api } from './client';
-import { VetCase, VetDiagnosisResult, EnvironmentAnalysis } from '@qinkang/types';
+import { VetCase, VetDiagnosisResult, EnvironmentAnalysis, CaseDataAnalysis } from '@qinkang/types';
 
 export interface VetCasePayload {
   species?: string;
@@ -12,6 +12,7 @@ export interface VetCasePayload {
   medicationHistory?: Record<string, any>;
   environment?: Record<string, any>;
   epidemiology?: Record<string, any>;
+  dataAnalysis?: Record<string, any>;
   imageUrls?: string[];
   role?: string;
   subRole?: string;
@@ -41,4 +42,6 @@ export const vetDiagnosisApi = {
     api.post<{ text: string }>('/vet-diagnosis/ocr', { imageUrl, field }, { timeoutMs: 90000 }),
   environmentAnalysis: (environment: Record<string, any>, species?: string) =>
     api.post<EnvironmentAnalysis>('/vet-diagnosis/environment-analysis', { environment, species }, { timeoutMs: 90000 }),
+  dataAnalysis: (payload: Record<string, any>, species?: string) =>
+    api.post<CaseDataAnalysis>('/vet-diagnosis/data-analysis', { ...payload, species }, { timeoutMs: 90000 }),
 };

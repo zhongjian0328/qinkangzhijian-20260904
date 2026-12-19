@@ -269,6 +269,40 @@ export default function VetDiagnosisDetailScreen() {
                 </Section>
               ) : null}
 
+              {vc.dataAnalysis ? (
+                <Section icon="analytics" label="数据预分析">
+                  {vc.dataAnalysis.summary ? (
+                    <Text style={styles.li}>{vc.dataAnalysis.summary}</Text>
+                  ) : null}
+                  {vc.dataAnalysis.suspectedDiseases?.length ? (
+                    <>
+                      <Text style={styles.subLabel}>【初步疑似病种】</Text>
+                      {vc.dataAnalysis.suspectedDiseases.map((s, i) => (
+                        <Text key={i} style={styles.li}>
+                          {i + 1}. {s.disease}{s.likelihood ? `（可能性：${s.likelihood}）` : ''}{s.basis ? `：${s.basis}` : ''}
+                        </Text>
+                      ))}
+                    </>
+                  ) : null}
+                  {vc.dataAnalysis.necropsyFocus?.length ? (
+                    <>
+                      <Text style={styles.subLabel}>【剖检重点】</Text>
+                      {vc.dataAnalysis.necropsyFocus.map((f, i) => (
+                        <Text key={i} style={styles.li}>• {f}</Text>
+                      ))}
+                    </>
+                  ) : null}
+                  {vc.dataAnalysis.suggestedTests?.length ? (
+                    <>
+                      <Text style={styles.subLabel}>【建议检测】</Text>
+                      {vc.dataAnalysis.suggestedTests.map((t, i) => (
+                        <Text key={i} style={styles.li}>• {t}</Text>
+                      ))}
+                    </>
+                  ) : null}
+                </Section>
+              ) : null}
+
               <Text style={styles.disclaimer}>{report.disclaimer || '本报告由AI生成，仅供参考，不能替代执业兽医诊断。'}</Text>
             </View>
           ) : null}

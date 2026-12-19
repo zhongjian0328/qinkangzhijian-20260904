@@ -78,4 +78,11 @@ export class VetDiagnosisController {
   environmentAnalysis(@Request() req, @Body() dto: { environment?: Record<string, any>; species?: string }) {
     return this.vetDiagnosisService.environmentAnalysis(dto?.environment ?? {}, dto?.species ?? 'chicken');
   }
+
+  @Post('data-analysis')
+  @ApiOperation({ summary: '数据分析（剖检前汇总全维度数据，AI 给出疑似病种、风险与剖检/检测指引）' })
+  dataAnalysis(@Request() req, @Body() dto: Record<string, any>) {
+    const species = dto?.species ?? 'chicken';
+    return this.vetDiagnosisService.dataAnalysis(dto ?? {}, species);
+  }
 }

@@ -92,6 +92,7 @@ class VetDiagnoseRequest(BaseModel):
     medication_history: Optional[dict] = None
     environment: Optional[dict] = None
     epidemiology: Optional[dict] = None
+    data_analysis: Optional[dict] = None
     image_urls: list[str] = []
     role: str = "farmer"
     sub_role: str = ""
@@ -128,6 +129,26 @@ class EnvironmentAnalysisResult(BaseModel):
     summary: str
     risk_factors: list[str] = []
     suggestions: list[str] = []
+
+
+class DataAnalysisRequest(BaseModel):
+    """数据分析（临床 + 流调 + 环境等全维度数据预分析）：在剖检前给出疑似病种与剖检/检测指引"""
+    species: str = "chicken"
+    basic_info: Optional[dict] = None
+    chief_complaint: Optional[dict] = None
+    clinical_symptoms: Optional[dict] = None
+    epidemiology: Optional[dict] = None
+    environment: Optional[dict] = None
+    immune_history: Optional[dict] = None
+    medication_history: Optional[dict] = None
+
+
+class DataAnalysisResult(BaseModel):
+    summary: str
+    risk_level: str = "medium"          # low/medium/high/critical
+    suspected_diseases: list[dict] = []  # [{disease, likelihood, basis}]
+    necropsy_focus: list[str] = []       # 剖检重点部位/病变
+    suggested_tests: list[str] = []      # 建议实验室检测项
 
 
 @app.get("/health")
@@ -419,7 +440,7 @@ async def diagnose(request: DiagnosisRequest):
         raise HTTPException(status_code=500, detail=f"诊断失败: {e}")
 
 
-# ---------------- AI兽医诊断（结构化 8 维 + 多模态豆包） ----------------
+# ---------------- AI兽医诊断（结构化 9 维 + 多模态豆包） ----------------
 
 DIM_LABELS = {
     "basic_info": "1. 基本信息",
@@ -429,8 +450,9 @@ DIM_LABELS = {
     "environment": "4. 环境检测",
     "epidemiology": "5. 流行病学调查",
     "clinical_symptoms": "6. 临床症状检查",
-    "necropsy_lesions": "7. 剖检信息",
-    "lab_tests": "8. 实验室检测结果",
+    "data_analysis": "6.5 数据分析",
+    "necropsy_lesions": "8. 剖检信息",
+    "lab_tests": "9. 实验室检测结果",
 }
 
 FIELD_LABELS = {
@@ -495,8 +517,34 @@ def _fmt_field(label: str, value) -> str:
     return f"- {label}：{value}"
 
 
+def _fmt_data_analysis(value: dict) -> list[str]:
+    """把数据分析（AI 预分析结果）格式化为病例文本行。"""
+    lines: list[str] = []
+    if value.get("summary"):
+        lines.append(f"- 数据研判：{value['summary']}")
+    if value.get("riskLevel"):
+        lines.append(f"- 综合风险等级：{value['riskLevel']}")
+    suspected = value.get("suspectedDiseases") or []
+    if isinstance(suspected, list) and suspected:
+        for s in suspected:
+            if isinstance(s, dict):
+                name = s.get("disease") or ""
+                like = s.get("likelihood") or ""
+                basis = s.get("basis") or ""
+                lines.append(f"- 疑似：{name}（可能性：{like}；依据：{basis}）")
+            else:
+                lines.append(f"- 疑似：{s}")
+    focus = value.get("necropsyFocus") or []
+    if focus:
+        lines.append(f"- 剖检重点：{'、'.join(str(x) for x in focus)}")
+    tests = value.get("suggestedTests") or []
+    if tests:
+        lines.append(f"- 建议检测：{'、'.join(str(x) for x in tests)}")
+    return lines
+
+
 def _build_vet_case_text(req: VetDiagnoseRequest) -> str:
-    """把 8 大维度结构化信息组装为紧凑的专业病例文本。"""
+    """把 9 大维度结构化信息组装为紧凑的专业病例文本。"""
     lines = ["【病例信息】"]
     dims = [
         ("basic_info", req.basic_info),
@@ -506,6 +554,7 @@ def _build_vet_case_text(req: VetDiagnoseRequest) -> str:
         ("environment", req.environment),
         ("epidemiology", req.epidemiology),
         ("clinical_symptoms", req.clinical_symptoms),
+        ("data_analysis", req.data_analysis),
         ("necropsy_lesions", req.necropsy_lesions),
         ("lab_tests", req.lab_tests),
     ]
@@ -513,7 +562,9 @@ def _build_vet_case_text(req: VetDiagnoseRequest) -> str:
         if not dim_val:
             continue
         lines.append(f"\n## {DIM_LABELS[dim_key]}")
-        if isinstance(dim_val, dict):
+        if dim_key == "data_analysis" and isinstance(dim_val, dict):
+            lines.extend(_fmt_data_analysis(dim_val))
+        elif isinstance(dim_val, dict):
             for field, value in dim_val.items():
                 if field in ("photos", "photoUrls"):
                     continue
@@ -567,7 +618,7 @@ async def vet_diagnose(request: VetDiagnoseRequest):
     system_prompt = f"""你是一位经验丰富的禽病临床兽医专家，拥有20年临床诊断经验。请根据以下完整的结构化病例信息，进行专业的鉴别诊断。{role_note}
 
 【诊断流程】
-1. 综合分析8大维度信息（基本信息+主诉与病史+免疫史与用药史+环境检测+流行病学调查+临床症状检查+剖检信息+实验室检测结果）
+1. 综合分析9大维度信息（基本信息+主诉与病史+免疫史与用药史+环境检测+流行病学调查+临床症状检查+数据分析预分析+剖检信息+实验室检测结果）
 2. 列出最可能的疾病，按可能性从高到低排序，给出置信度
 3. 详细列出支持每种疾病的依据（对应到具体症状/病变/检测结果）
 4. 列出已排除的疾病及排除原因
@@ -775,6 +826,152 @@ async def environment_analysis(request: EnvironmentAnalysisRequest):
         raise HTTPException(status_code=502, detail=f"AI返回结果解析失败: {e}")
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"环境分析失败: {e}")
+
+
+@app.post("/vet-diagnose/data-analysis", response_model=DataAnalysisResult)
+async def data_analysis(request: DataAnalysisRequest):
+    """数据分析：汇总临床/流调/环境/免疫用药等各维度数据，在剖检前给出疑似病种、综合风险与剖检/检测指引。"""
+    bi = request.basic_info or {}
+    cc = request.chief_complaint or {}
+    cs = request.clinical_symptoms or {}
+    epi = request.epidemiology or {}
+    env = request.environment or {}
+    imm = request.immune_history or {}
+    med = request.medication_history or {}
+
+    # —— 计算关键流行病学指标 ——
+    def _num(v):
+        try:
+            return float(v)
+        except (TypeError, ValueError):
+            return 0.0
+
+    stock = _num(bi.get("stock"))
+    sick = _num(bi.get("sickCount"))
+    death = _num(bi.get("deathCount"))
+    morbidity = (sick / stock * 100) if stock > 0 else 0.0
+    mortality = (death / stock * 100) if stock > 0 else 0.0
+    case_fatality = (death / sick * 100) if sick > 0 else 0.0
+
+    summary_lines = [
+        f"- 动物种类/品种：{request.species} {bi.get('breed') or ''}".rstrip(),
+        f"- 日龄：{bi.get('ageDays') or '未知'} 天，养殖阶段：{bi.get('productionStage') or '未知'}，饲养方式：{bi.get('feedingMode') or '未知'}",
+        f"- 存栏：{int(stock)} 羽，发病：{int(sick)} 羽，死亡：{int(death)} 羽",
+        f"- 发病率：{morbidity:.1f}%，死亡率：{mortality:.1f}%，病死率：{case_fatality:.1f}%",
+    ]
+    if cc.get("mainProblem"):
+        summary_lines.append(f"- 主诉：{cc['mainProblem']}；发病时间：{cc.get('onsetTime') or '未知'}；病程：{cc.get('course') or '未知'}")
+    if cc.get("mortalityTrend") or cc.get("transmissionSpeed"):
+        summary_lines.append(f"- 死亡趋势：{cc.get('mortalityTrend') or '未知'}；传播速度：{cc.get('transmissionSpeed') or '未知'}")
+
+    # 临床症状命中
+    symptom_keys = [
+        ("general", "一般状态"), ("digestive", "消化道"), ("respiratory", "呼吸道"),
+        ("reproductive", "生殖道"), ("nervous", "神经"), ("skinMucosa", "皮肤黏膜"),
+        ("motor", "运动"), ("other", "其他"),
+    ]
+    hit_cats = []
+    for key, label in symptom_keys:
+        vals = cs.get(key) or []
+        if isinstance(vals, list) and vals:
+            hit_cats.append(f"{label}：{'、'.join(str(x) for x in vals)}")
+    summary_lines.append(f"- 临床症状：{'；'.join(hit_cats) if hit_cats else '未见明显阳性症状'}")
+
+    # 免疫与用药
+    if imm.get("lastVaccine") or imm.get("antibodyTest") or imm.get("vaccineFailureHistory"):
+        summary_lines.append(
+            f"- 免疫：最近免疫 {imm.get('lastVaccine') or '未知'}；免疫后反应 {imm.get('postVaccineReaction') or '未知'}；"
+            f"抗体检测 {imm.get('antibodyTest') or '未知'}；免疫失败史 {imm.get('vaccineFailureHistory') or '未知'}"
+        )
+    drugs = med.get("recentDrugs") or []
+    if drugs or med.get("effect"):
+        drug_text = '、'.join(str(d) for d in drugs) if isinstance(drugs, list) else str(drugs)
+        summary_lines.append(f"- 用药：{drug_text or '无'}；效果：{med.get('effect') or '未知'}")
+
+    # 环境
+    env_bits = []
+    for field, label in (
+        ("temperature", "温度(℃)"), ("humidity", "湿度(%)"), ("ammonia", "氨气(ppm)"),
+        ("waterPh", "水质pH"), ("waterBacteria", "水样总菌落数"), ("feedSensory", "饲料感官"),
+        ("eColi", "环境中大肠杆菌"), ("staphylococcus", "金黄色葡萄球菌"), ("biosecurity", "生物安全"),
+    ):
+        v = env.get(field)
+        if v is not None and v != "":
+            env_bits.append(f"{label} {v}")
+    if env_bits:
+        summary_lines.append(f"- 环境：{'；'.join(env_bits)}")
+
+    # 流行病学
+    epi_bits = []
+    for field, label in (
+        ("introductionHistory", "引种史"), ("wildBirdContact", "野鸟接触"),
+        ("similarFarms", "周边同类场"), ("deadBirdDisposal", "病死鸡处理"), ("vaccineSource", "疫苗来源"),
+    ):
+        v = epi.get(field)
+        if v is not None and v != "":
+            epi_bits.append(f"{label} {v}")
+    if epi_bits:
+        summary_lines.append(f"- 流行病学：{'；'.join(epi_bits)}")
+
+    case_text = "\n".join(summary_lines)
+
+    prompt = f"""你是一位经验丰富的禽病临床兽医专家。当前处于诊断流程的「数据分析」环节：已采集完基本信息、主诉病史、免疫用药、环境检测、流行病学调查、临床症状检查，尚未进行剖检与实验室检测。请基于现有数据做一次数据侧的预分析，为接下来的剖检与检测指明方向。
+
+禽种: {request.species}
+【已采集数据】
+{case_text}
+
+要求：
+- 基于发病率/死亡率/病死率、症状分布、免疫状态、环境与流行病学数据，给出综合研判，不要编造未提供的信息。
+- 初步疑似病种按可能性排序（最多5个），并说明每条的核心依据。
+- 给出剖检时应重点检查的部位与病变（指导下一步剖检）。
+- 给出建议优先开展的实验室检测项。
+- 若数据提示烈性传染病（禽流感H5/H7、新城疫强毒等）风险，risk_level 设为 critical 并在 summary 中提示立即上报。
+- risk_level 取值：low/medium/high/critical。
+
+请严格按以下 JSON 格式返回，仅返回 JSON，不要其他内容：
+{{
+  "summary": "数据侧研判（3-5句话，指出主要风险点、关键指标提示与整体判断）",
+  "risk_level": "low/medium/high/critical",
+  "suspected_diseases": [{{"disease": "疑似病名", "likelihood": "高/中/低", "basis": "支持依据"}}],
+  "necropsy_focus": ["剖检重点部位/病变1", "重点2"],
+  "suggested_tests": ["建议检测项1", "检测项2"]
+}}"""
+
+    try:
+        async with httpx.AsyncClient(timeout=DOUBAO_TIMEOUT) as client:
+            response = await client.post(
+                DOUBAO_API_URL,
+                headers={
+                    "Authorization": f"Bearer {DOUBAO_API_KEY}",
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "model": DOUBAO_MODEL,
+                    "thinking": {"type": "disabled"},
+                    "input": [{"role": "user", "content": [{"type": "input_text", "text": prompt}]}],
+                },
+            )
+            response.raise_for_status()
+            data = response.json()
+
+        text = _extract_text(data)
+        if not text:
+            raise HTTPException(status_code=502, detail="AI服务未返回有效文本")
+
+        result = _parse_json(text)
+        result.setdefault("risk_level", "medium")
+        result.setdefault("suspected_diseases", [])
+        result.setdefault("necropsy_focus", [])
+        result.setdefault("suggested_tests", [])
+        return DataAnalysisResult(**result)
+
+    except httpx.HTTPError as e:
+        raise HTTPException(status_code=502, detail=f"AI服务调用失败[{type(e).__name__}]: {e}")
+    except (json.JSONDecodeError, KeyError, TypeError) as e:
+        raise HTTPException(status_code=502, detail=f"AI返回结果解析失败: {e}")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"数据分析失败: {e}")
 
 
 @app.post("/prevention/generate", response_model=PreventionPlanResult)

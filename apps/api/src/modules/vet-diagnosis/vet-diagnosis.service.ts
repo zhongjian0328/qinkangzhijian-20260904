@@ -84,6 +84,7 @@ export class VetDiagnosisService {
         medicationHistory: dto.medicationHistory ?? null,
         environment: dto.environment ?? null,
         epidemiology: dto.epidemiology ?? null,
+        dataAnalysis: dto.dataAnalysis ?? null,
         imageUrls: dto.imageUrls ?? [],
       },
     });
@@ -144,6 +145,7 @@ export class VetDiagnosisService {
           medication_history: vc.medicationHistory,
           environment: vc.environment,
           epidemiology: vc.epidemiology,
+          data_analysis: vc.dataAnalysis,
           image_urls: imageDataUris,
           role: role ?? 'farmer',
           sub_role: subRole ?? '',
@@ -212,6 +214,7 @@ export class VetDiagnosisService {
         medicationHistory: dto.medicationHistory ?? null,
         environment: dto.environment ?? null,
         epidemiology: dto.epidemiology ?? null,
+        dataAnalysis: dto.dataAnalysis ?? null,
         imageUrls: dto.imageUrls ?? [],
         diagnosisEngine: 'offline_rule',
         diagnosisResult: (dto.diagnosisResult ?? null) as any,
@@ -293,6 +296,33 @@ export class VetDiagnosisService {
         summary: raw.summary ?? '',
         riskFactors: raw.risk_factors ?? [],
         suggestions: raw.suggestions ?? [],
+      };
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  async dataAnalysis(payload: Record<string, any>, species = 'chicken') {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 90000);
+    try {
+      const response = await fetch(`${this.aiUrl()}/vet-diagnose/data-analysis`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...payload, species }),
+        signal: controller.signal,
+      });
+      if (!response.ok) {
+        throw new Error(`数据分析返回 ${response.status}: ${await response.text()}`);
+      }
+      const raw = await response.json();
+      // AI 服务返回 snake_case，映射为前端期望的 camelCase
+      return {
+        summary: raw.summary ?? '',
+        riskLevel: raw.risk_level ?? '',
+        suspectedDiseases: raw.suspected_diseases ?? [],
+        necropsyFocus: raw.necropsy_focus ?? [],
+        suggestedTests: raw.suggested_tests ?? [],
       };
     } finally {
       clearTimeout(timeout);

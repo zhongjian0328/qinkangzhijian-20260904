@@ -104,6 +104,21 @@ export interface CaseEpidemiology {
   deadBirdDisposal: string;
 }
 
+/** 数据分析（剖检前 AI 预分析结果） */
+export interface SuspectedDisease {
+  disease: string;
+  likelihood: string; // 高/中/低
+  basis: string;
+}
+
+export interface CaseDataAnalysis {
+  summary: string;
+  riskLevel: 'low' | 'medium' | 'high' | 'critical' | '';
+  suspectedDiseases: SuspectedDisease[];
+  necropsyFocus: string[];
+  suggestedTests: string[];
+}
+
 export interface VetDiagnosisResult {
   disease: string; // 首要诊断
   confidence: number; // 0-1
@@ -148,6 +163,7 @@ export interface VetCase {
   medicationHistory: CaseMedicationHistory | null;
   environment: CaseEnvironment | null;
   epidemiology: CaseEpidemiology | null;
+  dataAnalysis: CaseDataAnalysis | null;
   imageUrls: string[];
   diagnosisResult: VetDiagnosisResult | null;
   diagnosisEngine: string | null; // doubao_2_1_turbo / offline_rule

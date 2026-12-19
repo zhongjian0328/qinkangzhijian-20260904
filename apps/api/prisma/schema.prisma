@@ -168,6 +168,7 @@ model VetCase {
   medicationHistory  Json?
   environment        Json?
   epidemiology       Json?
+  dataAnalysis       Json?
 
   imageUrls          String[] @default([])
 

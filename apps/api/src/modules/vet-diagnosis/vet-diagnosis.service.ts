@@ -303,13 +303,25 @@ export class VetDiagnosisService {
   }
 
   async dataAnalysis(payload: Record<string, any>, species = 'chicken') {
+    // 前端为 camelCase，AI 服务（Pydantic）为 snake_case，需显式映射
+    const body = {
+      species,
+      basic_info: payload.basicInfo ?? null,
+      chief_complaint: payload.chiefComplaint ?? null,
+      clinical_symptoms: payload.clinicalSymptoms ?? null,
+      epidemiology: payload.epidemiology ?? null,
+      environment: payload.environment ?? null,
+      immune_history: payload.immuneHistory ?? null,
+      medication_history: payload.medicationHistory ?? null,
+    };
+
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 90000);
     try {
       const response = await fetch(`${this.aiUrl()}/vet-diagnose/data-analysis`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...payload, species }),
+        body: JSON.stringify(body),
         signal: controller.signal,
       });
       if (!response.ok) {

@@ -11,7 +11,7 @@ export class ExportController {
   constructor(private exportService: ExportService) {}
 
   @Get(':entity')
-  @ApiOperation({ summary: '导出 CSV（diagnoses/immunizations/epidemic-records/orders/daily-records）' })
+  @ApiOperation({ summary: '导出 CSV（diagnoses/immunizations/epidemic-records/orders/daily-records/followup-records）' })
   async export(@Request() req, @Param('entity') entity: string, @Res() res: any) {
     const { filename, csv } = await this.exportService.exportEntity(req.user, entity);
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');

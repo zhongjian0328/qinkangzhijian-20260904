@@ -1,9 +1,10 @@
 import { useCallback, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
-import { ProductionDashboard, PoultryHouse } from '@qinkang/types';
+import { ProductionDashboard, PoultryHouse, FollowUpDashboard } from '@qinkang/types';
 import { productionApi } from '../../src/api/production';
 import { houseApi } from '../../src/api/house';
+import { followupApi } from '../../src/api/followup';
 
 function formatDate(iso: string): string {
   const d = new Date(iso);
@@ -15,14 +16,20 @@ export default function DataTab() {
   const router = useRouter();
   const [dash, setDash] = useState<ProductionDashboard | null>(null);
   const [houses, setHouses] = useState<PoultryHouse[]>([]);
+  const [followup, setFollowup] = useState<FollowUpDashboard | null>(null);
   const [loading, setLoading] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [d, h] = await Promise.all([productionApi.dashboard(), houseApi.list()]);
+      const [d, h, f] = await Promise.all([
+        productionApi.dashboard(),
+        houseApi.list(),
+        followupApi.dashboard().catch(() => null),
+      ]);
       setDash(d);
       setHouses(h);
+      setFollowup(f);
     } catch {
       setDash(null);
       setHouses([]);
@@ -124,6 +131,66 @@ export default function DataTab() {
             )}
           </View>
 
+          {followup && followup.total > 0 ? (
+            <View style={styles.section}>
+              <View style={styles.sectionHeader}>
+                <Text style={styles.sectionTitle}>回访看板</Text>
+                <TouchableOpacity onPress={() => router.push('/followup')}>
+                  <Text style={styles.link}>回访中心 ›</Text>
+                </TouchableOpacity>
+              </View>
+              <View style={styles.houseRow}>
+                <View style={styles.houseCell}>
+                  <Text style={styles.houseNum}>{followup.total}</Text>
+                  <Text style={styles.houseLabel}>回访任务</Text>
+                </View>
+                <View style={styles.houseCell}>
+                  <Text style={[styles.houseNum, { color: '#22C55E' }]}>{followup.completionRate}%</Text>
+                  <Text style={styles.houseLabel}>完成率</Text>
+                </View>
+                <View style={styles.houseCell}>
+                  <Text style={[styles.houseNum, { color: followup.overdue > 0 ? '#EF4444' : '#111' }]}>
+                    {followup.overdue}
+                  </Text>
+                  <Text style={styles.houseLabel}>逾期未访</Text>
+                </View>
+                <View style={styles.houseCell}>
+                  <Text style={[styles.houseNum, { color: followup.conditionCounts.加重 > 0 ? '#EF4444' : '#111' }]}>
+                    {followup.conditionCounts.加重}
+                  </Text>
+                  <Text style={styles.houseLabel}>加重预警</Text>
+                </View>
+              </View>
+              <View style={styles.conditionRow}>
+                {(['痊愈', '好转', '稳定', '加重'] as const).map((c) => (
+                  <Text key={c} style={styles.conditionItem}>
+                    {c} {followup.conditionCounts[c]}
+                  </Text>
+                ))}
+              </View>
+              {followup.recentWorsening.length > 0 ? (
+                <View style={styles.worsenBox}>
+                  <Text style={styles.worsenTitle}>近期加重预警</Text>
+                  {followup.recentWorsening.slice(0, 3).map((w) => (
+                    <TouchableOpacity
+                      key={w.id}
+                      style={styles.worsenRow}
+                      onPress={() => router.push(`/followup/${w.id}`)}
+                    >
+                      <Text style={styles.worsenText} numberOfLines={1}>
+                        {w.disease || '病情回访'} · 第{w.dayOffset}日回访
+                        {w.deathCount != null ? ` · 死亡${w.deathCount}羽` : ''}
+                      </Text>
+                      <Text style={styles.worsenDate}>
+                        {w.completedAt ? formatDate(w.completedAt) : ''} ›
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              ) : null}
+            </View>
+          ) : null}
+
           <TouchableOpacity style={styles.entryBtn} onPress={() => router.push('/production')}>
             <Text style={styles.entryText}>进入生产管理（批次 / 日报）</Text>
             <Text style={styles.entryArrow}>›</Text>
@@ -166,6 +233,13 @@ const styles = StyleSheet.create({
   recordDate: { fontSize: 12, color: '#999', marginTop: 2 },
   recordMetrics: { alignItems: 'flex-end', gap: 2 },
   recordMetric: { fontSize: 12, color: '#666' },
+  conditionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 12 },
+  conditionItem: { fontSize: 12, color: '#666', backgroundColor: '#F3F4F6', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, overflow: 'hidden' },
+  worsenBox: { marginTop: 12, backgroundColor: '#FEF2F2', borderRadius: 10, padding: 12 },
+  worsenTitle: { fontSize: 13, fontWeight: 'bold', color: '#B91C1C', marginBottom: 6 },
+  worsenRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 6, gap: 8 },
+  worsenText: { fontSize: 12, color: '#7F1D1D', flex: 1 },
+  worsenDate: { fontSize: 12, color: '#B91C1C' },
   entryBtn: {
     flexDirection: 'row',
     justifyContent: 'space-between',

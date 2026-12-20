@@ -50,3 +50,23 @@ export interface VetFollowUpTask extends FollowUpTask {
   ownerName: string;
   ownerPhone: string;
 }
+
+// V5.2-C 企业端批量回访看板
+export interface FollowUpDashboard {
+  total: number;
+  pending: number;
+  completed: number;
+  overdue: number; // 待回访且已逾期
+  completionRate: number; // 0-100
+  conditionCounts: { 痊愈: number; 好转: number; 稳定: number; 加重: number };
+  // 近期「加重」预警（最近 10 条已完成且状况=加重）
+  recentWorsening: {
+    id: string;
+    disease: string | null;
+    sourceType: FollowUpSourceType;
+    sourceId: string;
+    dayOffset: number;
+    completedAt: string | null;
+    deathCount: number | null;
+  }[];
+}

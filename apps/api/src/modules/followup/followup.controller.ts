@@ -43,6 +43,12 @@ export class FollowupController {
     return this.followupService.pendingCount(req.user.id);
   }
 
+  @Get('dashboard')
+  @ApiOperation({ summary: 'V5.2-C 回访看板聚合（总数/待办/逾期/转归分布/加重预警）' })
+  dashboard(@Request() req) {
+    return this.followupService.dashboard(req.user.id);
+  }
+
   @Get('vet/tasks')
   @ApiOperation({ summary: '兽医端：客户回访任务列表（?status=pending|completed）' })
   listForVet(@Request() req, @Query('status') status?: string) {

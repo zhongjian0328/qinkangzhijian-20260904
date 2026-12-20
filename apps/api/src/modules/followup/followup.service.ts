@@ -252,6 +252,48 @@ export class FollowupService implements OnModuleInit, OnModuleDestroy {
     return { count };
   }
 
+  // ===== V5.2-C 企业端批量回访看板：聚合本人的回访任务 =====
+  async dashboard(userId: string) {
+    const tasks = await this.prisma.followUpTask.findMany({
+      where: { userId },
+      orderBy: { createdAt: 'desc' },
+    });
+    const now = Date.now();
+    const pending = tasks.filter((t) => t.status === 'pending');
+    const completed = tasks.filter((t) => t.status === 'completed');
+
+    const conditionCounts: Record<string, number> = { 痊愈: 0, 好转: 0, 稳定: 0, 加重: 0 };
+    for (const t of completed) {
+      const c = (t.record as any)?.flockCondition;
+      if (c && c in conditionCounts) conditionCounts[c] += 1;
+    }
+
+    const recentWorsening = completed
+      .filter((t) => (t.record as any)?.flockCondition === '加重')
+      .sort((a, b) => (b.completedAt?.getTime() ?? 0) - (a.completedAt?.getTime() ?? 0))
+      .slice(0, 10)
+      .map((t) => ({
+        id: t.id,
+        disease: t.disease,
+        sourceType: t.sourceType,
+        sourceId: t.sourceId,
+        dayOffset: t.dayOffset,
+        completedAt: t.completedAt,
+        deathCount: (t.record as any)?.deathCount ?? null,
+      }));
+
+    return {
+      total: tasks.length,
+      pending: pending.length,
+      completed: completed.length,
+      overdue: pending.filter((t) => t.scheduledAt.getTime() < now).length,
+      completionRate:
+        tasks.length > 0 ? Math.round((completed.length / tasks.length) * 100) : 0,
+      conditionCounts,
+      recentWorsening,
+    };
+  }
+
   async findById(user: any, id: string) {
     const task = await this.requireAccess(user, id);
     return this.withOverdue(task);

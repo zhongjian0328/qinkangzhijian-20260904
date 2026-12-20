@@ -138,6 +138,47 @@ class ApiClient {
     return this.request<T>(path, { ...options, method: 'GET' });
   }
 
+  /** 原始文本请求（CSV 导出等非 JSON 响应），复用鉴权与 401 刷新逻辑 */
+  async getText(path: string, options?: FetchOptions): Promise<string> {
+    const { params, timeoutMs = 60000 } = options ?? {};
+    const url = new URL(`${this.baseUrl}${path}`);
+    if (params) {
+      Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, v));
+    }
+    const doFetch = async (): Promise<Response> => {
+      const headers: Record<string, string> = {};
+      if (this.token) headers['Authorization'] = `Bearer ${this.token}`;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        return await fetch(url.toString(), { method: 'GET', headers, signal: controller.signal });
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+    let response: Response;
+    try {
+      response = await doFetch();
+    } catch (e) {
+      throw this.normalizeNetworkError(e);
+    }
+    if (response.status === 401 && this.refreshHandler) {
+      const newToken = await this.tryRefresh();
+      if (newToken) {
+        try {
+          response = await doFetch();
+        } catch (e) {
+          throw this.normalizeNetworkError(e);
+        }
+      }
+    }
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({ message: '请求失败' }));
+      throw new ApiError(error.message ?? '请求失败', response.status);
+    }
+    return response.text();
+  }
+
   post<T>(path: string, body?: object, options?: FetchOptions) {
     return this.request<T>(path, {
       ...options,

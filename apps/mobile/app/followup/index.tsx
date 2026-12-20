@@ -6,10 +6,12 @@ import {
   FlatList,
   TouchableOpacity,
   ActivityIndicator,
+  Alert,
 } from 'react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { FollowUpTask, VetFollowUpTask } from '@qinkang/types';
 import { followupApi } from '../../src/api/followup';
+import { exportCsv } from '../../src/utils/exportCsv';
 import { useAuthStore } from '../../src/store/auth';
 
 const SOURCE_LABEL: Record<string, string> = {
@@ -39,6 +41,19 @@ export default function FollowupListScreen() {
   const [tasks, setTasks] = useState<FollowUpTask[]>([]);
   const [vetTasks, setVetTasks] = useState<VetFollowUpTask[]>([]);
   const [loading, setLoading] = useState(false);
+  const [exporting, setExporting] = useState(false);
+
+  // V5.2-B 导出回访数据 CSV（系统分享）
+  const doExport = async () => {
+    setExporting(true);
+    try {
+      await exportCsv('followup-records', 'followup-records.csv');
+    } catch (e) {
+      Alert.alert('导出失败', e instanceof Error ? e.message : '请重试');
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -68,8 +83,23 @@ export default function FollowupListScreen() {
         <TouchableOpacity onPress={() => router.back()}>
           <Text style={styles.back}>‹ 返回</Text>
         </TouchableOpacity>
-        <Text style={styles.title}>回访中心</Text>
-        <Text style={styles.subtitle}>诊疗后第 1/3/7 日回访，跟踪病情转归</Text>
+        <View style={styles.titleRow}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.title}>回访中心</Text>
+            <Text style={styles.subtitle}>诊疗后第 1/3/7 日回访，跟踪病情转归</Text>
+          </View>
+          <TouchableOpacity
+            style={[styles.exportBtn, exporting && { opacity: 0.6 }]}
+            onPress={doExport}
+            disabled={exporting}
+          >
+            {exporting ? (
+              <ActivityIndicator size="small" color="#22C55E" />
+            ) : (
+              <Text style={styles.exportBtnText}>导出 CSV</Text>
+            )}
+          </TouchableOpacity>
+        </View>
       </View>
 
       <View style={styles.tabRow}>
@@ -217,8 +247,20 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#f5f5f5' },
   header: { padding: 20, paddingTop: 60, paddingBottom: 12 },
   back: { fontSize: 15, color: '#22C55E', marginBottom: 8 },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   title: { fontSize: 24, fontWeight: 'bold', color: '#111' },
   subtitle: { fontSize: 12, color: '#888', marginTop: 4 },
+  exportBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#22C55E',
+    minWidth: 84,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  exportBtnText: { color: '#22C55E', fontSize: 13, fontWeight: '600' },
   tabRow: { flexDirection: 'row', paddingHorizontal: 20, gap: 10, marginBottom: 4 },
   tabBtn: {
     flex: 1,

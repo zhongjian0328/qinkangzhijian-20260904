@@ -8,11 +8,32 @@ import {
   TextInput,
   ActivityIndicator,
   Alert,
+  Image,
 } from 'react-native';
 import { useLocalSearchParams, useRouter, useFocusEffect } from 'expo-router';
+import * as FileSystem from 'expo-file-system';
 import { FollowUpTask, FollowUpRecord } from '@qinkang/types';
 import { followupApi } from '../../src/api/followup';
+import { assetUrl } from '../../src/api/client';
+import MultiPhotoPicker from '../../src/components/MultiPhotoPicker';
 import { useAuthStore } from '../../src/store/auth';
+
+const MAX_PHOTOS = 6;
+
+function getMime(uri: string): string {
+  const ext = uri.split('.').pop()?.split('?')[0]?.toLowerCase();
+  if (ext === 'png') return 'image/png';
+  if (ext === 'webp') return 'image/webp';
+  if (ext === 'gif') return 'image/gif';
+  return 'image/jpeg';
+}
+
+async function uriToDataUri(uri: string): Promise<string> {
+  const base64 = await FileSystem.readAsStringAsync(uri, {
+    encoding: FileSystem.EncodingType.Base64,
+  });
+  return `data:${getMime(uri)};base64,${base64}`;
+}
 
 const CONDITION_OPTIONS = ['痊愈', '好转', '稳定', '加重'] as const;
 const INTAKE_OPTIONS = ['正常', '下降', '废绝'] as const;
@@ -78,6 +99,9 @@ export default function FollowupDetailScreen() {
   const [symptomChange, setSymptomChange] = useState('');
   const [medicationCompliance, setMedicationCompliance] = useState('');
   const [notes, setNotes] = useState('');
+  const [photos, setPhotos] = useState<string[]>([]);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [uploading, setUploading] = useState(false);
 
   const load = useCallback(async () => {
     if (!taskId) return;
@@ -94,6 +118,7 @@ export default function FollowupDetailScreen() {
         setSymptomChange(r.symptomChange ?? '');
         setMedicationCompliance(r.medicationCompliance ?? '');
         setNotes(r.notes ?? '');
+        setPhotos(r.photos ?? []);
       }
     } catch (e) {
       Alert.alert('加载失败', e instanceof Error ? e.message : '请重试');
@@ -108,6 +133,27 @@ export default function FollowupDetailScreen() {
       load();
     }, [load]),
   );
+
+  const onPhotosPicked = async (uris: string[]) => {
+    if (uris.length === 0) return;
+    setUploading(true);
+    try {
+      const dataUris = await Promise.all(uris.map(uriToDataUri));
+      const { urls } = await followupApi.upload(dataUris);
+      setPhotos((prev) => [...prev, ...urls].slice(0, MAX_PHOTOS));
+    } catch (e) {
+      Alert.alert('照片上传失败', e instanceof Error ? e.message : '请重试');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const removePhoto = (url: string) => {
+    Alert.alert('删除照片', '确定移除这张照片吗？', [
+      { text: '取消', style: 'cancel' },
+      { text: '删除', style: 'destructive', onPress: () => setPhotos((prev) => prev.filter((p) => p !== url)) },
+    ]);
+  };
 
   const submit = async () => {
     if (!task) return;
@@ -124,6 +170,7 @@ export default function FollowupDetailScreen() {
       symptomChange: symptomChange.trim() || undefined,
       medicationCompliance: (medicationCompliance || undefined) as FollowUpRecord['medicationCompliance'],
       notes: notes.trim() || undefined,
+      photos: photos.length > 0 ? photos : undefined,
     };
     setSaving(true);
     try {
@@ -230,6 +277,30 @@ export default function FollowupDetailScreen() {
           />
         </View>
 
+        <View style={styles.field}>
+          <Text style={styles.fieldLabel}>现场照片（最多 {MAX_PHOTOS} 张，长按删除）</Text>
+          <View style={styles.photoRow}>
+            {photos.map((url) => (
+              <TouchableOpacity key={url} onLongPress={() => removePhoto(url)}>
+                <Image source={{ uri: assetUrl(url) }} style={styles.photoThumb} />
+              </TouchableOpacity>
+            ))}
+            {photos.length < MAX_PHOTOS ? (
+              <TouchableOpacity
+                style={styles.photoAdd}
+                onPress={() => setPickerOpen(true)}
+                disabled={uploading}
+              >
+                {uploading ? (
+                  <ActivityIndicator color="#22C55E" />
+                ) : (
+                  <Text style={styles.photoAddText}>＋{'\n'}添加照片</Text>
+                )}
+              </TouchableOpacity>
+            ) : null}
+          </View>
+        </View>
+
         <TouchableOpacity
           style={[styles.primaryButton, saving && styles.disabled]}
           onPress={submit}
@@ -325,6 +396,17 @@ export default function FollowupDetailScreen() {
           <Text style={styles.linkText}>查看原问诊报告 ›</Text>
         </TouchableOpacity>
       ) : null}
+
+      <MultiPhotoPicker
+        visible={pickerOpen}
+        onClose={() => setPickerOpen(false)}
+        onConfirm={(uris) => {
+          setPickerOpen(false);
+          onPhotosPicked(uris);
+        }}
+        max={MAX_PHOTOS - photos.length}
+        title="选择回访照片"
+      />
     </ScrollView>
   );
 }
@@ -409,4 +491,17 @@ const styles = StyleSheet.create({
   li: { fontSize: 14, color: '#4b5563', lineHeight: 21, marginTop: 4 },
   linkButton: { alignItems: 'center', paddingVertical: 8 },
   linkText: { color: '#22C55E', fontSize: 14, fontWeight: '600' },
+  photoRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  photoThumb: { width: 88, height: 88, borderRadius: 8, backgroundColor: '#eee' },
+  photoAdd: {
+    width: 88,
+    height: 88,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: '#9CA3AF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  photoAddText: { fontSize: 12, color: '#6B7280', textAlign: 'center', lineHeight: 18 },
 });

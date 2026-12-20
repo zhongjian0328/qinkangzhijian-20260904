@@ -39,9 +39,11 @@ export class ExportService {
         return this.exportOrders(user);
       case 'daily-records':
         return this.exportDailyRecords(user);
+      case 'followup-records':
+        return this.exportFollowupRecords(user);
       default:
         throw new BadRequestException(
-          '不支持的导出类型：diagnoses / immunizations / epidemic-records / orders / daily-records',
+          '不支持的导出类型：diagnoses / immunizations / epidemic-records / orders / daily-records / followup-records',
         );
     }
   }
@@ -147,6 +149,50 @@ export class ExportService {
     return {
       filename: 'daily-records.csv',
       csv: toCsv(['日期', '死亡数', '淘汰数', '采食量', '产蛋数'], rows),
+    };
+  }
+
+  // V5.2-B 回访数据导出（本人回访任务；record/assessment 为 Json 快照）
+  private async exportFollowupRecords(user: AuthedUser) {
+    const SOURCE_LABEL: Record<string, string> = {
+      vet_case: 'AI诊断',
+      diagnosis: '图片诊断',
+      consult: 'AI问诊',
+    };
+    const items = await this.prisma.followUpTask.findMany({
+      where: { userId: user.id },
+      orderBy: [{ createdAt: 'desc' }],
+    });
+    const rows = items.map((t) => {
+      const r = (t.record ?? {}) as any;
+      const a = (t.assessment ?? {}) as any;
+      return [
+        fmtDate(t.scheduledAt),
+        fmtDate(t.completedAt),
+        SOURCE_LABEL[t.sourceType] ?? t.sourceType,
+        t.disease ?? '',
+        `第${t.dayOffset}日`,
+        t.status === 'completed' ? '已完成' : '待回访',
+        r.flockCondition ?? '',
+        r.deathCount ?? '',
+        r.feedIntake ?? '',
+        r.waterIntake ?? '',
+        r.mentalStatus ?? '',
+        r.medicationCompliance ?? '',
+        r.symptomChange ?? '',
+        r.notes ?? '',
+        Array.isArray(r.photos) ? r.photos.length : 0,
+        a.outcome ?? '',
+        a.riskLevel ?? '',
+        r.recordedByRole === 'vet' ? '兽医代访' : '本人',
+      ];
+    });
+    return {
+      filename: 'followup-records.csv',
+      csv: toCsv(
+        ['计划日期', '完成日期', '来源', '疾病', '回访节点', '状态', '整体状况', '期间死亡数', '采食', '饮水', '精神状态', '用药执行', '症状变化', '备注', '照片数', 'AI转归', '风险等级', '记录人'],
+        rows,
+      ),
     };
   }
 }

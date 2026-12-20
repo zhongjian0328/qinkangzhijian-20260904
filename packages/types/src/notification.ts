@@ -1,4 +1,4 @@
-export type NotificationType = 'warning' | 'diagnosis' | 'policy' | 'order' | 'teaching' | 'system';
+export type NotificationType = 'warning' | 'diagnosis' | 'policy' | 'order' | 'teaching' | 'followup' | 'system';
 
 export interface Notification {
   id: string;

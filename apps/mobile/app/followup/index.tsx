@@ -8,8 +8,9 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
-import { FollowUpTask } from '@qinkang/types';
+import { FollowUpTask, VetFollowUpTask } from '@qinkang/types';
 import { followupApi } from '../../src/api/followup';
+import { useAuthStore } from '../../src/store/auth';
 
 const SOURCE_LABEL: Record<string, string> = {
   vet_case: 'AI诊断',
@@ -32,16 +33,24 @@ function formatDate(iso: string): string {
 
 export default function FollowupListScreen() {
   const router = useRouter();
-  const [tab, setTab] = useState<'pending' | 'completed'>('pending');
+  const user = useAuthStore((s) => s.user);
+  const isVet = ['vet', 'technician'].includes(user?.role ?? '');
+  const [tab, setTab] = useState<'pending' | 'completed' | 'vet'>('pending');
   const [tasks, setTasks] = useState<FollowUpTask[]>([]);
+  const [vetTasks, setVetTasks] = useState<VetFollowUpTask[]>([]);
   const [loading, setLoading] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      setTasks(await followupApi.list({ status: tab }));
+      if (tab === 'vet') {
+        setVetTasks(await followupApi.vetTasks());
+      } else {
+        setTasks(await followupApi.list({ status: tab }));
+      }
     } catch {
       setTasks([]);
+      setVetTasks([]);
     } finally {
       setLoading(false);
     }
@@ -75,10 +84,70 @@ export default function FollowupListScreen() {
             </Text>
           </TouchableOpacity>
         ))}
+        {isVet ? (
+          <TouchableOpacity
+            style={[styles.tabBtn, tab === 'vet' && styles.tabBtnActive]}
+            onPress={() => setTab('vet')}
+          >
+            <Text style={[styles.tabText, tab === 'vet' && styles.tabTextActive]}>
+              客户回访
+            </Text>
+          </TouchableOpacity>
+        ) : null}
       </View>
 
       {loading ? (
         <ActivityIndicator style={{ marginTop: 40 }} color="#22C55E" />
+      ) : tab === 'vet' ? (
+        <FlatList
+          data={vetTasks}
+          keyExtractor={(item) => item.id}
+          contentContainerStyle={styles.list}
+          ListEmptyComponent={
+            <Text style={styles.empty}>
+              暂无客户回访任务。在「客户管理」中添加养殖户手机号后，其诊断回访会自动出现在这里，你可代为填写。
+            </Text>
+          }
+          renderItem={({ item }) => {
+            const condition = item.record?.flockCondition
+              ? CONDITION_META[item.record.flockCondition]
+              : null;
+            return (
+              <TouchableOpacity
+                style={styles.card}
+                onPress={() => router.push(`/followup/${item.id}`)}
+              >
+                <View style={styles.cardMain}>
+                  <View style={styles.cardTitleRow}>
+                    <Text style={styles.disease} numberOfLines={1}>
+                      {item.disease || '病情回访'}
+                    </Text>
+                    <Text style={styles.sourceBadge}>{SOURCE_LABEL[item.sourceType] ?? '诊断'}</Text>
+                  </View>
+                  <Text style={styles.meta}>
+                    客户：{item.ownerName || item.ownerPhone} · 第 {item.dayOffset} 日回访
+                  </Text>
+                  <Text style={styles.meta}>计划 {formatDate(item.scheduledAt)}</Text>
+                </View>
+                <View style={styles.cardSide}>
+                  {item.status === 'completed' ? (
+                    <View style={[styles.badge, { backgroundColor: condition?.color ?? '#9CA3AF' }]}>
+                      <Text style={styles.badgeText}>{condition?.label ?? '已完成'}</Text>
+                    </View>
+                  ) : item.overdue ? (
+                    <View style={[styles.badge, { backgroundColor: '#EF4444' }]}>
+                      <Text style={styles.badgeText}>已逾期</Text>
+                    </View>
+                  ) : (
+                    <View style={[styles.badge, { backgroundColor: '#F59E0B' }]}>
+                      <Text style={styles.badgeText}>待回访</Text>
+                    </View>
+                  )}
+                </View>
+              </TouchableOpacity>
+            );
+          }}
+        />
       ) : (
         <FlatList
           data={tasks}

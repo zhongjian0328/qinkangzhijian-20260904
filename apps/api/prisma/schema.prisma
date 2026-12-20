@@ -304,6 +304,8 @@ model FollowUpTask {
   record      Json?    // 结构化回访记录（flockCondition/deathCount/feedIntake/waterIntake/mentalStatus/symptomChange/medicationCompliance/notes/photos）
   assessment  Json?    // AI 转归评估（outcome/riskLevel/summary/adjustTreatment/suggestions/needVet）
   completedAt DateTime?
+  notifiedAt  DateTime? // 到期提醒已推送时间（防重复推送）
+  recordedById String?  // 代回访人ID（兽医代访时记录，null=本人）
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
@@ -889,6 +891,7 @@ enum NotificationType {
   policy
   order
   teaching
+  followup
   system
 }
 

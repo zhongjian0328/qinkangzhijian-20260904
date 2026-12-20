@@ -12,6 +12,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Diagnosis } from '@qinkang/types';
 import { diagnosisApi } from '../../src/api/diagnosis';
 import { preventionApi } from '../../src/api/prevention';
+import { followupApi } from '../../src/api/followup';
 import { assetUrl } from '../../src/api/client';
 
 const SEVERITY_META: Record<string, { label: string; color: string }> = {
@@ -36,6 +37,7 @@ export default function DiagnosisDetailScreen() {
   const [diagnosis, setDiagnosis] = useState<Diagnosis | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
+  const [followupLoading, setFollowupLoading] = useState(false);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
@@ -86,6 +88,22 @@ export default function DiagnosisDetailScreen() {
       setError(e instanceof Error ? e.message : '预案生成失败');
     } finally {
       setGenerating(false);
+    }
+  };
+
+  // V5.1-A：图片诊断的回访跟踪（幂等生成 1/3/7 日任务后跳转）
+  const openFollowup = async () => {
+    if (!diagnosis) return;
+    setFollowupLoading(true);
+    try {
+      const tasks = await followupApi.generate('diagnosis', diagnosis.id);
+      const next = tasks.find((t) => t.status === 'pending') ?? tasks[0];
+      if (next) router.push(`/followup/${next.id}`);
+      else router.push('/followup');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '回访任务生成失败');
+    } finally {
+      setFollowupLoading(false);
     }
   };
 
@@ -202,6 +220,17 @@ export default function DiagnosisDetailScreen() {
                 onPress={() => router.push(`/prevention/${diagnosis.id}`)}
               >
                 <Text style={styles.planSecondaryText}>查看防控预案与回访</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.planSecondary, followupLoading && styles.planDisabled]}
+                onPress={openFollowup}
+                disabled={followupLoading}
+              >
+                {followupLoading ? (
+                  <ActivityIndicator color="#22C55E" size="small" />
+                ) : (
+                  <Text style={styles.planSecondaryText}>回访跟踪（第 1/3/7 日）</Text>
+                )}
               </TouchableOpacity>
               <TouchableOpacity
                 style={styles.planSecondary}

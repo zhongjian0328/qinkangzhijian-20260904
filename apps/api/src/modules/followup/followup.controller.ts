@@ -43,27 +43,33 @@ export class FollowupController {
     return this.followupService.pendingCount(req.user.id);
   }
 
+  @Get('vet/tasks')
+  @ApiOperation({ summary: '兽医端：客户回访任务列表（?status=pending|completed）' })
+  listForVet(@Request() req, @Query('status') status?: string) {
+    return this.followupService.listForVet(req.user, status);
+  }
+
   @Get('tasks/:id')
-  @ApiOperation({ summary: '回访任务详情' })
+  @ApiOperation({ summary: '回访任务详情（本人或兽医代访）' })
   findById(@Request() req, @Param('id') id: string) {
-    return this.followupService.findById(req.user.id, id);
+    return this.followupService.findById(req.user, id);
   }
 
   @Post('tasks/:id/record')
-  @ApiOperation({ summary: '提交结构化回访记录' })
+  @ApiOperation({ summary: '提交结构化回访记录（本人或兽医代访）' })
   submitRecord(@Request() req, @Param('id') id: string, @Body() record: Record<string, any>) {
-    return this.followupService.submitRecord(req.user.id, id, record);
+    return this.followupService.submitRecord(req.user, id, record);
   }
 
   @Post('tasks/:id/assess')
-  @ApiOperation({ summary: 'AI 回访转归评估' })
+  @ApiOperation({ summary: 'AI 回访转归评估（本人或兽医代访）' })
   assess(@Request() req, @Param('id') id: string) {
-    return this.followupService.assess(req.user.id, id);
+    return this.followupService.assess(req.user, id);
   }
 
   @Delete('tasks/:id')
-  @ApiOperation({ summary: '删除回访任务' })
+  @ApiOperation({ summary: '删除回访任务（仅本人）' })
   remove(@Request() req, @Param('id') id: string) {
-    return this.followupService.remove(req.user.id, id);
+    return this.followupService.remove(req.user, id);
   }
 }

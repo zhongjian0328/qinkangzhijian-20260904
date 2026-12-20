@@ -4,6 +4,7 @@ import { join, basename } from 'path';
 import { PrismaService } from '../../common/prisma.service';
 import { UPLOAD_DIR } from '../../common/upload.config';
 import { AIResult } from '@qinkang/types';
+import { FollowupService } from '../followup/followup.service';
 
 // AI 服务返回的原始结构（Python 端为 snake_case）
 interface RawAIResult {
@@ -38,7 +39,10 @@ function mimeFromUrl(url: string): string {
 export class DiagnosisService {
   private readonly logger = new Logger(DiagnosisService.name);
 
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private followupService: FollowupService,
+  ) {}
 
   async create(
     userId: string,
@@ -155,7 +159,7 @@ export class DiagnosisService {
   }
 
   async updateAIResult(diagnosisId: string, result: AIResult) {
-    return this.prisma.diagnosis.update({
+    const updated = await this.prisma.diagnosis.update({
       where: { id: diagnosisId },
       data: {
         aiResult: result as any,
@@ -163,6 +167,13 @@ export class DiagnosisService {
         status: 'completed',
       },
     });
+
+    // V5.1-A：诊断完成后自动建 1/3/7 日回访任务（幂等，失败不影响诊断）
+    this.followupService
+      .createTasks(updated.userId, 'diagnosis', diagnosisId, result.disease ?? '')
+      .catch((err) => this.logger.error(`诊断自动建回访任务失败 #${diagnosisId}: ${err.message}`));
+
+    return updated;
   }
 
   async markFailed(diagnosisId: string) {

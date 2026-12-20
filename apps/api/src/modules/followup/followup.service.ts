@@ -4,14 +4,19 @@ import {
   BadRequestException,
   NotFoundException,
   ForbiddenException,
+  OnModuleInit,
+  OnModuleDestroy,
 } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma.service';
 
 const DAY_OFFSETS = [1, 3, 7];
+const VET_ROLES = ['vet', 'technician'];
+const NOTIFY_INTERVAL_MS = 60 * 60 * 1000; // 每小时扫描一次到期任务
 
 @Injectable()
-export class FollowupService {
+export class FollowupService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(FollowupService.name);
+  private timer: NodeJS.Timeout | null = null;
 
   constructor(private prisma: PrismaService) {}
 
@@ -19,30 +24,89 @@ export class FollowupService {
     return process.env.AI_SERVICE_URL ?? 'http://localhost:5000';
   }
 
-  // 诊断完成后自动建 1/3/7 日回访任务（幂等）
+  // ===== V5.1-B 到期定时推送：启动后周期性扫描逾期任务并推送提醒 =====
+  onModuleInit() {
+    // 启动 30s 后先跑一轮（等 DB 就绪），之后每小时一轮
+    const first = setTimeout(() => {
+      this.notifyDue().catch((err) =>
+        this.logger.error(`回访到期首轮扫描失败: ${err.message}`),
+      );
+    }, 30000);
+    first.unref?.();
+    this.timer = setInterval(() => {
+      this.notifyDue().catch((err) =>
+        this.logger.error(`回访到期扫描失败: ${err.message}`),
+      );
+    }, NOTIFY_INTERVAL_MS);
+    this.timer.unref?.();
+  }
+
+  onModuleDestroy() {
+    if (this.timer) clearInterval(this.timer);
+  }
+
+  async notifyDue() {
+    const due = await this.prisma.followUpTask.findMany({
+      where: { status: 'pending', scheduledAt: { lte: new Date() }, notifiedAt: null },
+      take: 50,
+      orderBy: { scheduledAt: 'asc' },
+    });
+    for (const task of due) {
+      try {
+        await this.prisma.notification.create({
+          data: {
+            userId: task.userId,
+            type: 'followup',
+            title: `回访提醒：第 ${task.dayOffset} 日回访已到期`,
+            content: `${task.disease ?? '诊疗'} 的第 ${task.dayOffset} 日回访已到期，请前往「回访中心」填写鸡群恢复情况。`,
+            data: { followUpTaskId: task.id } as any,
+          },
+        });
+        await this.prisma.followUpTask.update({
+          where: { id: task.id },
+          data: { notifiedAt: new Date() },
+        });
+      } catch (err) {
+        this.logger.error(`回访提醒推送失败 #${task.id}: ${(err as Error).message}`);
+      }
+    }
+    if (due.length > 0) this.logger.log(`已推送 ${due.length} 条回访到期提醒`);
+  }
+
+  // ===== 通用建任务（幂等）：V5.1-A 起 consult/diagnosis/vet_case 三链路共用 =====
+  async createTasks(
+    userId: string,
+    sourceType: string,
+    sourceId: string,
+    disease: string,
+    base?: Date,
+  ) {
+    const existing = await this.prisma.followUpTask.count({
+      where: { sourceType, sourceId },
+    });
+    if (existing > 0) return;
+
+    const b = base ?? new Date();
+    await this.prisma.followUpTask.createMany({
+      data: DAY_OFFSETS.map((d) => ({
+        userId,
+        sourceType,
+        sourceId,
+        disease,
+        dayOffset: d,
+        scheduledAt: new Date(b.getTime() + d * 24 * 3600 * 1000),
+      })),
+    });
+  }
+
+  // AI兽医诊断完成后自动建 1/3/7 日回访任务（幂等）
   async createTasksForVetCase(userId: string, caseId: string) {
     const vc = await this.prisma.vetCase.findUnique({ where: { id: caseId } });
     if (!vc || vc.userId !== userId) return;
 
-    const existing = await this.prisma.followUpTask.count({
-      where: { sourceType: 'vet_case', sourceId: caseId },
-    });
-    if (existing > 0) return;
-
     const result = vc.diagnosisResult as any;
     const disease = result?.disease ?? result?.primary?.disease ?? '';
-    const base = vc.updatedAt ?? new Date();
-
-    await this.prisma.followUpTask.createMany({
-      data: DAY_OFFSETS.map((d) => ({
-        userId,
-        sourceType: 'vet_case',
-        sourceId: caseId,
-        disease,
-        dayOffset: d,
-        scheduledAt: new Date(base.getTime() + d * 24 * 3600 * 1000),
-      })),
-    });
+    await this.createTasks(userId, 'vet_case', caseId, disease, vc.updatedAt ?? new Date());
   }
 
   // 手动为某个来源创建回访任务（幂等）
@@ -81,17 +145,7 @@ export class FollowupService {
       });
     }
 
-    const now = new Date();
-    await this.prisma.followUpTask.createMany({
-      data: DAY_OFFSETS.map((d) => ({
-        userId,
-        sourceType,
-        sourceId,
-        disease,
-        dayOffset: d,
-        scheduledAt: new Date(now.getTime() + d * 24 * 3600 * 1000),
-      })),
-    });
+    await this.createTasks(userId, sourceType, sourceId, disease);
     return this.prisma.followUpTask.findMany({
       where: { sourceType, sourceId },
       orderBy: { dayOffset: 'asc' },
@@ -102,6 +156,35 @@ export class FollowupService {
     const overdue =
       t.status === 'pending' && t.scheduledAt.getTime() < Date.now();
     return { ...t, overdue };
+  }
+
+  // ===== V5.1-C 兽医代回访权限：本人，或兽医/技术员且任务主人在其客户档案中（手机号匹配） =====
+  private isVet(user: any) {
+    return VET_ROLES.includes(user?.role);
+  }
+
+  private async canAccess(user: any, task: { userId: string }) {
+    if (task.userId === user.id) return true;
+    if (!this.isVet(user)) return false;
+    const owner = await this.prisma.user.findUnique({
+      where: { id: task.userId },
+      select: { phone: true },
+    });
+    if (!owner?.phone) return false;
+    const customer = await this.prisma.customer.findFirst({
+      where: { ownerId: user.id, phone: owner.phone },
+      select: { id: true },
+    });
+    return !!customer;
+  }
+
+  private async requireAccess(user: any, id: string) {
+    const task = await this.prisma.followUpTask.findUnique({ where: { id } });
+    if (!task) throw new NotFoundException('回访任务不存在');
+    if (!(await this.canAccess(user, task))) {
+      throw new ForbiddenException('无权查看该回访任务');
+    }
+    return task;
   }
 
   async list(userId: string, status?: string, sourceType?: string, sourceId?: string) {
@@ -125,6 +208,43 @@ export class FollowupService {
     return sorted.map((t) => this.withOverdue(t));
   }
 
+  // 兽医端：其客户（Customer.phone 匹配）的全部回访任务
+  async listForVet(vet: any, status?: string) {
+    if (!this.isVet(vet)) throw new ForbiddenException('仅兽医/技术员可查看客户回访');
+
+    const customers = await this.prisma.customer.findMany({
+      where: { ownerId: vet.id, phone: { not: null } },
+      select: { phone: true, name: true },
+    });
+    const phones = customers.map((c) => c.phone!).filter(Boolean);
+    if (phones.length === 0) return [];
+
+    const owners = await this.prisma.user.findMany({
+      where: { phone: { in: phones } },
+      select: { id: true, username: true, phone: true },
+    });
+    if (owners.length === 0) return [];
+    const ownerMap = new Map(owners.map((o) => [o.id, o]));
+
+    const where: any = { userId: { in: owners.map((o) => o.id) } };
+    if (status === 'pending' || status === 'completed') where.status = status;
+
+    const tasks = await this.prisma.followUpTask.findMany({
+      where,
+      orderBy: [{ status: 'asc' }, { scheduledAt: 'asc' }],
+      take: 200,
+    });
+    const sorted = tasks.sort((a, b) => {
+      if (a.status !== b.status) return a.status === 'pending' ? -1 : 1;
+      return a.scheduledAt.getTime() - b.scheduledAt.getTime();
+    });
+    return sorted.map((t) => ({
+      ...this.withOverdue(t),
+      ownerName: ownerMap.get(t.userId)?.username ?? '',
+      ownerPhone: ownerMap.get(t.userId)?.phone ?? '',
+    }));
+  }
+
   async pendingCount(userId: string) {
     const count = await this.prisma.followUpTask.count({
       where: { userId, status: 'pending' },
@@ -132,48 +252,51 @@ export class FollowupService {
     return { count };
   }
 
-  async findById(userId: string, id: string) {
-    const task = await this.prisma.followUpTask.findUnique({ where: { id } });
-    if (!task) throw new NotFoundException('回访任务不存在');
-    if (task.userId !== userId) throw new ForbiddenException('无权查看该回访任务');
+  async findById(user: any, id: string) {
+    const task = await this.requireAccess(user, id);
     return this.withOverdue(task);
   }
 
-  async submitRecord(userId: string, id: string, record: Record<string, any>) {
-    const task = await this.findById(userId, id);
+  async submitRecord(user: any, id: string, record: Record<string, any>) {
+    const task = await this.requireAccess(user, id);
     if (!record || Object.keys(record).length === 0) {
       throw new BadRequestException('回访记录不能为空');
     }
 
+    const isProxy = task.userId !== user.id;
     const updated = await this.prisma.followUpTask.update({
       where: { id: task.id },
       data: {
-        record: record as any,
+        record: { ...record, recordedByRole: isProxy ? 'vet' : 'self' } as any,
         status: 'completed',
         completedAt: new Date(),
+        recordedById: isProxy ? user.id : null,
       },
     });
 
-    // 病情加重时生成提醒通知
+    // 病情加重时生成提醒通知（通知发给养殖户本人；兽医代访时同时提醒兽医）
     if (record.flockCondition === '加重') {
-      await this.prisma.notification
-        .create({
-          data: {
-            userId,
-            type: 'warning',
-            title: '回访提示：病情加重',
-            content: `第 ${task.dayOffset} 日回访记录显示鸡群病情加重，建议尽快进行 AI 复诊或联系执业兽医。`,
-            data: { followUpTaskId: task.id, sourceType: task.sourceType, sourceId: task.sourceId } as any,
-          },
-        })
-        .catch(() => {});
+      const notify = (uid: string, prefix: string) =>
+        this.prisma.notification
+          .create({
+            data: {
+              userId: uid,
+              type: 'warning',
+              title: '回访提示：病情加重',
+              content: `${prefix}第 ${task.dayOffset} 日回访记录显示鸡群病情加重，建议尽快进行 AI 复诊或联系执业兽医。`,
+              data: { followUpTaskId: task.id, sourceType: task.sourceType, sourceId: task.sourceId } as any,
+            },
+          })
+          .catch(() => {});
+      await notify(task.userId, '');
+      if (isProxy) await notify(user.id, '【你的客户】');
     }
 
     return this.withOverdue(updated);
   }
 
-  async assess(userId: string, id: string) {
-    const task = await this.findById(userId, id);
+  async assess(user: any, id: string) {
+    const task = await this.requireAccess(user, id);
     if (!task.record) {
       throw new BadRequestException('请先提交回访记录，再进行 AI 评估');
     }
@@ -229,8 +352,10 @@ export class FollowupService {
     }
   }
 
-  async remove(userId: string, id: string) {
-    const task = await this.findById(userId, id);
+  async remove(user: any, id: string) {
+    const task = await this.prisma.followUpTask.findUnique({ where: { id } });
+    if (!task) throw new NotFoundException('回访任务不存在');
+    if (task.userId !== user.id) throw new ForbiddenException('仅本人可删除回访任务');
     await this.prisma.followUpTask.delete({ where: { id: task.id } });
     return { success: true };
   }

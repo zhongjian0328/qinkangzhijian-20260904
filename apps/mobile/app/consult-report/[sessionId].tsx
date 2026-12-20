@@ -12,6 +12,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import type { ConsultSession, ConsultReport } from '@qinkang/types';
 import { consultApi } from '../../src/api/consult';
+import { followupApi } from '../../src/api/followup';
 
 function Section(props: { icon: keyof typeof Ionicons.glyphMap; label: string; children: React.ReactNode }) {
   return (
@@ -33,6 +34,7 @@ export default function ConsultReportScreen() {
   const [report, setReport] = useState<ConsultReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
+  const [followupLoading, setFollowupLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -61,6 +63,21 @@ export default function ConsultReportScreen() {
       Alert.alert('生成失败', e instanceof Error ? e.message : '请稍后重试');
     } finally {
       setGenerating(false);
+    }
+  };
+
+  // V5.1-A：问诊的回访跟踪（幂等生成 1/3/7 日任务后跳转）
+  const openFollowup = async () => {
+    setFollowupLoading(true);
+    try {
+      const tasks = await followupApi.generate('consult', sessionId);
+      const next = tasks.find((t) => t.status === 'pending') ?? tasks[0];
+      if (next) router.push(`/followup/${next.id}`);
+      else router.push('/followup');
+    } catch (e) {
+      Alert.alert('操作失败', e instanceof Error ? e.message : '请稍后重试');
+    } finally {
+      setFollowupLoading(false);
     }
   };
 
@@ -160,6 +177,21 @@ export default function ConsultReportScreen() {
           ) : null}
 
           <Text style={styles.disclaimer}>{report.disclaimer}</Text>
+
+          <TouchableOpacity
+            style={[styles.ghostBtn, followupLoading && styles.disabled]}
+            onPress={openFollowup}
+            disabled={followupLoading}
+          >
+            {followupLoading ? (
+              <ActivityIndicator color="#22C55E" size="small" />
+            ) : (
+              <>
+                <Ionicons name="call" size={18} color="#22C55E" />
+                <Text style={styles.ghostBtnText}>回访跟踪（第 1/3/7 日）</Text>
+              </>
+            )}
+          </TouchableOpacity>
 
           <TouchableOpacity
             style={styles.ghostBtn}

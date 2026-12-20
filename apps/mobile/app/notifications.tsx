@@ -18,12 +18,14 @@ const TYPE_META: Record<NotificationType, { label: string; icon: keyof typeof Io
   policy: { label: '政策', icon: 'document-text', color: '#2563EB', bg: '#EFF6FF' },
   order: { label: '订单', icon: 'cart', color: '#2563EB', bg: '#EFF6FF' },
   teaching: { label: '教学', icon: 'people', color: '#8B5CF6', bg: '#F5F3FF' },
+  followup: { label: '回访', icon: 'call', color: '#0EA5A4', bg: '#F0FDFA' },
   system: { label: '系统', icon: 'notifications', color: '#10B981', bg: '#ECFDF5' },
 };
 
 const TABS = [
   { key: 'all', label: '全部' },
   { key: 'warning', label: '预警' },
+  { key: 'followup', label: '回访' },
   { key: 'system', label: '系统' },
   { key: 'teaching', label: '教学' },
 ] as const;
@@ -33,6 +35,7 @@ type TabKey = (typeof TABS)[number]['key'];
 function tabOf(type: NotificationType): TabKey {
   if (type === 'warning') return 'warning';
   if (type === 'teaching') return 'teaching';
+  if (type === 'followup') return 'followup';
   return 'system';
 }
 
@@ -143,7 +146,13 @@ export default function NotificationsScreen() {
               <TouchableOpacity
                 key={n.id}
                 style={[styles.item, !n.read && styles.itemUnread]}
-                onPress={() => markRead(n.id)}
+                onPress={() => {
+                  markRead(n.id);
+                  // 回访类通知点击直达对应回访任务
+                  if (n.type === 'followup' && n.data?.followUpTaskId) {
+                    router.push(`/followup/${n.data.followUpTaskId}`);
+                  }
+                }}
               >
                 <View style={[styles.iconWrap, { backgroundColor: meta.bg }]}>
                   <Ionicons name={meta.icon} size={20} color={meta.color} />

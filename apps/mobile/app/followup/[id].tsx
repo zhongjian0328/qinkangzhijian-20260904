@@ -12,6 +12,7 @@ import {
 import { useLocalSearchParams, useRouter, useFocusEffect } from 'expo-router';
 import { FollowUpTask, FollowUpRecord } from '@qinkang/types';
 import { followupApi } from '../../src/api/followup';
+import { useAuthStore } from '../../src/store/auth';
 
 const CONDITION_OPTIONS = ['痊愈', '好转', '稳定', '加重'] as const;
 const INTAKE_OPTIONS = ['正常', '下降', '废绝'] as const;
@@ -59,6 +60,7 @@ function ChipGroup({
 
 export default function FollowupDetailScreen() {
   const router = useRouter();
+  const me = useAuthStore((s) => s.user);
   const { id } = useLocalSearchParams<{ id: string }>();
   const taskId = Array.isArray(id) ? id[0] : id;
 
@@ -159,6 +161,8 @@ export default function FollowupDetailScreen() {
   const done = task.status === 'completed';
   const assessment = task.assessment;
   const risk = assessment?.riskLevel ? RISK_META[assessment.riskLevel] : null;
+  const isProxy = !!me && task.userId !== me.id; // 兽医代客户填写
+  const wasProxyRecorded = task.record?.recordedByRole === 'vet';
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
@@ -171,6 +175,16 @@ export default function FollowupDetailScreen() {
           {task.disease || '病情回访'} · 计划 {new Date(task.scheduledAt).toLocaleDateString('zh-CN')}
           {task.overdue && !done ? ' · 已逾期' : ''}
         </Text>
+        {isProxy ? (
+          <View style={styles.proxyBanner}>
+            <Text style={styles.proxyBannerText}>你正在以兽医身份代客户填写本次回访</Text>
+          </View>
+        ) : null}
+        {!isProxy && wasProxyRecorded ? (
+          <View style={styles.proxyBanner}>
+            <Text style={styles.proxyBannerText}>本次回访由你的兽医代为填写</Text>
+          </View>
+        ) : null}
       </View>
 
       <View style={styles.card}>
@@ -295,6 +309,22 @@ export default function FollowupDetailScreen() {
           <Text style={styles.linkText}>查看原诊断报告 ›</Text>
         </TouchableOpacity>
       ) : null}
+      {task.sourceType === 'diagnosis' ? (
+        <TouchableOpacity
+          style={styles.linkButton}
+          onPress={() => router.push(`/diagnosis/${task.sourceId}`)}
+        >
+          <Text style={styles.linkText}>查看原图片诊断 ›</Text>
+        </TouchableOpacity>
+      ) : null}
+      {task.sourceType === 'consult' ? (
+        <TouchableOpacity
+          style={styles.linkButton}
+          onPress={() => router.push(`/consult-report/${task.sourceId}`)}
+        >
+          <Text style={styles.linkText}>查看原问诊报告 ›</Text>
+        </TouchableOpacity>
+      ) : null}
     </ScrollView>
   );
 }
@@ -307,6 +337,16 @@ const styles = StyleSheet.create({
   back: { fontSize: 15, color: '#22C55E', marginBottom: 8 },
   title: { fontSize: 24, fontWeight: 'bold', color: '#111' },
   subtitle: { fontSize: 12, color: '#888', marginTop: 4 },
+  proxyBanner: {
+    marginTop: 10,
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#93C5FD',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  proxyBannerText: { fontSize: 12, color: '#1D4ED8', fontWeight: '600' },
   card: { backgroundColor: '#fff', borderRadius: 12, padding: 16, marginBottom: 14 },
   cardTitle: { fontSize: 16, fontWeight: 'bold', color: '#111', marginBottom: 12 },
   field: { marginBottom: 14 },

@@ -13,6 +13,7 @@ export interface FollowUpRecord {
   medicationCompliance?: '已按方案执行' | '部分执行' | '未执行';
   notes?: string;
   photos?: string[];
+  recordedByRole?: 'self' | 'vet'; // V5.1-C 记录人身份
 }
 
 // AI 转归评估
@@ -38,6 +39,14 @@ export interface FollowUpTask {
   assessment: FollowUpAssessment | null;
   overdue?: boolean;
   completedAt: string | null;
+  notifiedAt?: string | null; // V5.1-B 到期提醒推送时间
+  recordedById?: string | null; // V5.1-C 代回访人（兽医代访）
   createdAt: string;
   updatedAt: string;
+}
+
+// V5.1-C 兽医端客户回访任务（含养殖户信息）
+export interface VetFollowUpTask extends FollowUpTask {
+  ownerName: string;
+  ownerPhone: string;
 }

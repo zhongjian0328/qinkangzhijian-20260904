@@ -3,6 +3,7 @@ import { promises as fs } from 'fs';
 import { join, basename } from 'path';
 import { PrismaService } from '../../common/prisma.service';
 import { UPLOAD_DIR } from '../../common/upload.config';
+import { FollowupService } from '../followup/followup.service';
 
 const EXT_MIME: Record<string, string> = {
   jpg: 'image/jpeg',
@@ -30,7 +31,10 @@ interface RawConsultReply {
 export class ConsultService {
   private readonly logger = new Logger(ConsultService.name);
 
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private followupService: FollowupService,
+  ) {}
 
   private aiUrl() {
     return process.env.AI_SERVICE_URL ?? 'http://localhost:5000';
@@ -197,6 +201,12 @@ export class ConsultService {
       where: { id },
       data: { report, updatedAt: new Date() },
     });
+
+    // V5.1-A：报告生成后自动建 1/3/7 日回访任务（幂等，失败不影响报告）
+    const disease = report.diagnosis?.preliminaryDiagnosis ?? session.title ?? 'AI问诊';
+    this.followupService
+      .createTasks(userId, 'consult', id, disease)
+      .catch((err) => this.logger.error(`问诊自动建回访任务失败 #${id}: ${err.message}`));
 
     return report;
   }
